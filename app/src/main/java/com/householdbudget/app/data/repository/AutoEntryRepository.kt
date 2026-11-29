@@ -325,6 +325,9 @@ class AutoEntryRepository(
         }
     }
 
+    /** 지켜보는 금융 앱 알림을 마지막으로 받은 때(중복 제외). 자동 기록이 조용한지 볼 때 쓴다. */
+    suspend fun lastFinanceNotificationAt(): Long? = logDao.latestPostTime()
+
     /** 반환값은 지운 로그 수. 거래는 건드리지 않는다. */
     suspend fun purgeOldLogs(nowMs: Long = System.currentTimeMillis()): Int = database.withTransaction {
         val cutoff = nowMs - TimeUnit.DAYS.toMillis(LOG_RETENTION_DAYS)

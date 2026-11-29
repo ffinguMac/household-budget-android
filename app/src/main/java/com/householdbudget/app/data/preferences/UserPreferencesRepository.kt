@@ -92,6 +92,43 @@ class UserPreferencesRepository(context: Context) {
         dataStore.edit { it[LEGACY_LABEL_CLEANUP_DONE] = true }
     }
 
+    /** 자동 기록 상태 판단에 쓰는 값들. 앱 안 백업에는 넣지 않는다(시스템 백업으로는 새 기기에 따라갈 수 있다). */
+    data class AutoEntryHealthPrefs(
+        val setupAt: Long?,
+        val quietDismissedAt: Long?,
+        val nudgedAt: Long?,
+        val nudgedThisEpisode: Boolean,
+    )
+
+    suspend fun autoEntryHealthPrefs(): AutoEntryHealthPrefs = dataStore.data.first().let {
+        AutoEntryHealthPrefs(it[AUTO_SETUP_AT], it[QUIET_DISMISSED_AT], it[HEALTH_NUDGED_AT], it[HEALTH_NUDGED_EPISODE] ?: false)
+    }
+
+    suspend fun markAutoSetupIfAbsent(now: Long) {
+        dataStore.edit { if (it[AUTO_SETUP_AT] == null) it[AUTO_SETUP_AT] = now }
+    }
+
+    /** "쓰지 않을게요": 알림 접근이 다시 켜질 때까지 꺼짐·조용함을 알리지 않는다. */
+    suspend fun clearAutoSetup() {
+        dataStore.edit { it.remove(AUTO_SETUP_AT) }
+    }
+
+    suspend fun dismissQuiet(now: Long) {
+        dataStore.edit { it[QUIET_DISMISSED_AT] = now }
+    }
+
+    suspend fun markHealthNudged(now: Long) {
+        dataStore.edit {
+            it[HEALTH_NUDGED_AT] = now
+            it[HEALTH_NUDGED_EPISODE] = true
+        }
+    }
+
+    /** 고장이 풀렸다: 다음 고장 때 다시 한 번 알릴 수 있다. */
+    suspend fun endHealthEpisode() {
+        dataStore.edit { it.remove(HEALTH_NUDGED_EPISODE) }
+    }
+
     /** 백업 복원: 설정을 한 번에 바꾼다(중간에 멈춰도 섞이지 않게). [lastSeenPeriodStart] null이면 지운다. */
     suspend fun restoreBackupPrefs(
         paydayDom: Int,
@@ -121,6 +158,10 @@ class UserPreferencesRepository(context: Context) {
         private val APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
         private val DARK_THEME = booleanPreferencesKey("dark_theme")
         private val LEGACY_LABEL_CLEANUP_DONE = booleanPreferencesKey("legacy_label_cleanup_done")
+        private val AUTO_SETUP_AT = longPreferencesKey("auto_entry_setup_at_ms")
+        private val QUIET_DISMISSED_AT = longPreferencesKey("auto_entry_quiet_dismissed_at_ms")
+        private val HEALTH_NUDGED_AT = longPreferencesKey("auto_entry_health_nudged_at_ms")
+        private val HEALTH_NUDGED_EPISODE = booleanPreferencesKey("auto_entry_health_nudged_episode")
         private const val DEFAULT_PAYDAY_DOM = 25
         private const val DEFAULT_REMINDER_HOUR = 21
     }

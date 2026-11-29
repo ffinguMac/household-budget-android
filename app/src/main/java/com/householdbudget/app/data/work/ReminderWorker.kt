@@ -26,12 +26,7 @@ class ReminderWorker(
         val context = applicationContext
 
         // API 33+ 에서 알림 권한이 없으면 조용히 성공 처리 (권한 요청은 UI 몫).
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            return Result.success()
-        }
+        if (!canPost(context)) return Result.success()
         val notificationManager =
             context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val pending =
@@ -41,13 +36,7 @@ class ReminderWorker(
             return Result.success()
         }
 
-        notificationManager.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_ID,
-                context.getString(R.string.reminder_channel_name),
-                NotificationManager.IMPORTANCE_DEFAULT,
-            ),
-        )
+        createChannel(context, notificationManager)
 
         val contentIntent =
             PendingIntent.getActivity(
@@ -76,6 +65,17 @@ class ReminderWorker(
 
     companion object {
         const val CHANNEL_ID = "record_reminder"
+
+        fun canPost(context: Context): Boolean =
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+
+        fun createChannel(context: Context, manager: NotificationManager) {
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, context.getString(R.string.reminder_channel_name), NotificationManager.IMPORTANCE_DEFAULT),
+            )
+        }
         private const val NOTIFICATION_ID = 1001
     }
 }

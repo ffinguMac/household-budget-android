@@ -169,6 +169,9 @@ fun MainTabScaffold(
     val leaveCash = {
         if (openedFromFeed) selectedOrdinal = MainTab.FEED.ordinal else settingsPane = SettingsPane.Main
     }
+    val leaveAutoEntry = {
+        if (openedFromFeed) selectedOrdinal = MainTab.FEED.ordinal else settingsPane = SettingsPane.Main
+    }
     val leaveBudget = {
         if (openedFromFeed) selectedOrdinal = MainTab.FEED.ordinal else settingsPane = SettingsPane.Main
     }
@@ -185,6 +188,7 @@ fun MainTabScaffold(
             SettingsPane.Pending -> leavePending()
             SettingsPane.Budget -> leaveBudget()
             SettingsPane.Cash -> leaveCash()
+            SettingsPane.AutoEntry -> leaveAutoEntry()
             else -> settingsPane = SettingsPane.Main
         }
     }
@@ -267,6 +271,11 @@ fun MainTabScaffold(
                             selectedOrdinal = MainTab.SETTINGS.ordinal
                             settingsPane = SettingsPane.Cash
                         },
+                        onOpenAutoEntry = {
+                            openedFromFeed = true
+                            selectedOrdinal = MainTab.SETTINGS.ordinal
+                            settingsPane = SettingsPane.AutoEntry
+                        },
                         modifier = Modifier.fillMaxSize(),
                     )
                 MainTab.CALENDAR ->
@@ -294,7 +303,10 @@ fun MainTabScaffold(
                                     openedFromFeed = false
                                     settingsPane = SettingsPane.Budget
                                 },
-                                onOpenAutoEntry = { settingsPane = SettingsPane.AutoEntry },
+                                onOpenAutoEntry = {
+                                    openedFromFeed = false
+                                    settingsPane = SettingsPane.AutoEntry
+                                },
                                 onOpenCash = {
                                     openedFromFeed = false
                                     settingsPane = SettingsPane.Cash
@@ -320,7 +332,7 @@ fun MainTabScaffold(
                             )
                         SettingsPane.AutoEntry ->
                             AutoEntrySettingsScreen(
-                                onBack = { settingsPane = SettingsPane.Main },
+                                onBack = leaveAutoEntry,
                                 onOpenPending = {
                                     openedFromFeed = false
                                     settingsPane = SettingsPane.Pending

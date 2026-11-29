@@ -1,7 +1,6 @@
 package com.householdbudget.app.ui.autoentry
 
-import android.content.Intent
-import android.provider.Settings
+import android.os.PowerManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PendingActions
 import androidx.compose.material3.Icon
@@ -37,6 +37,8 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.householdbudget.app.BudgetApplication
 import com.householdbudget.app.R
+import com.householdbudget.app.autoentry.AutoEntryHealthMonitor
+import com.householdbudget.app.domain.autoentry.AutoEntryHealth
 import com.householdbudget.app.domain.autoentry.ReviewReason
 import com.householdbudget.app.ui.components.AppTopBar
 import com.householdbudget.app.ui.components.ScreenHorizontalPadding
@@ -63,8 +65,12 @@ fun AutoEntrySettingsScreen(
     val scope = rememberCoroutineScope()
 
     var accessGranted by remember { mutableStateOf(false) }
+    var batteryUnrestricted by remember { mutableStateOf(false) }
+    val health by rememberAutoEntryHealth()
     LifecycleResumeEffect(Unit) {
         accessGranted = NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
+        batteryUnrestricted = context.getSystemService(PowerManager::class.java)
+            ?.isIgnoringBatteryOptimizations(context.packageName) == true
         onPauseOrDispose {}
     }
 
@@ -78,6 +84,37 @@ fun AutoEntrySettingsScreen(
     ) {
         item {
             AppTopBar(title = stringResource(R.string.auto_title), onBack = onBack)
+        }
+
+        item {
+            health?.let { status ->
+                val failure = status.health == AutoEntryHealth.ACCESS_OFF || status.health == AutoEntryHealth.DISCONNECTED
+                val text = when (status.health) {
+                    AutoEntryHealth.OK -> status.lastFinanceNotificationAt
+                        ?.let { stringResource(R.string.auto_health_ok_last, agoLabel(it)) }
+                        ?: stringResource(R.string.auto_health_ok)
+                    AutoEntryHealth.ACCESS_OFF -> stringResource(R.string.auto_health_off_title)
+                    AutoEntryHealth.DISCONNECTED -> stringResource(R.string.auto_health_stopped_title)
+                    AutoEntryHealth.QUIET -> stringResource(R.string.auto_health_quiet_title)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = ScreenHorizontalPadding, end = Space.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = text,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (failure) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f).padding(vertical = Space.md),
+                    )
+                    if (status.health == AutoEntryHealth.DISCONNECTED) {
+                        TextButton(onClick = { reconnect(context, scope) }) {
+                            Text(stringResource(R.string.auto_health_reconnect))
+                        }
+                    }
+                }
+                Spacer(Modifier.height(Space.lg))
+            }
         }
 
         item {
@@ -97,12 +134,19 @@ fun AutoEntrySettingsScreen(
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
-                    TextButton(onClick = {
-                        // 일부 기기에는 알림 접근 설정 화면이 없어서 일반 설정으로 대신 연다.
-                        runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
-                            .onFailure { runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS)) } }
-                    }) { Text(stringResource(R.string.auto_access_open)) }
+                    TextButton(onClick = { AutoEntryHealthMonitor.openListenerSettings(context) }) {
+                        Text(stringResource(R.string.auto_access_open))
+                    }
                 }
+                SettingsRowDivider()
+                SettingsActionRow(
+                    icon = Icons.Filled.BatteryAlert,
+                    title = stringResource(R.string.auto_health_battery_row),
+                    subtitle = stringResource(R.string.auto_health_battery_row_desc) + "\n" + stringResource(
+                        if (batteryUnrestricted) R.string.auto_health_battery_unrestricted else R.string.auto_health_battery_optimized,
+                    ),
+                    onClick = { AutoEntryHealthMonitor.openAppDetails(context) },
+                )
                 SettingsRowDivider()
                 SettingsActionRow(
                     icon = Icons.Filled.PendingActions,
