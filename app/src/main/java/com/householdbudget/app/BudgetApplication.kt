@@ -1,6 +1,7 @@
 package com.householdbudget.app
 
 import android.app.Application
+import com.householdbudget.app.autoentry.AutoEntryHealthMonitor
 import com.householdbudget.app.data.work.DailyMaintenanceScheduler
 import com.householdbudget.app.data.work.ReminderScheduler
 import kotlinx.coroutines.CoroutineScope
@@ -28,6 +29,16 @@ class BudgetApplication : Application() {
             runCatching {
                 val prefs = container.userPreferencesRepository
                 container.autoEntryRepository.cleanLegacyLabelsOnce(prefs::isLegacyLabelCleanupDone, prefs::markLegacyLabelCleanupDone)
+            }
+        }
+        // 알림 읽기가 끊긴 채로 남아 있으면 앱을 열 때 한 번 다시 붙여 본다.
+        applicationScope.launch {
+            runCatching {
+                val t = container.userPreferencesRepository.autoEntryHealthTimes()
+                val disconnected = t.disconnectedAt != null && (t.connectedAt ?: 0L) < t.disconnectedAt
+                if (disconnected && AutoEntryHealthMonitor.accessEnabled(this@BudgetApplication)) {
+                    AutoEntryHealthMonitor.requestRebind(this@BudgetApplication)
+                }
             }
         }
         DailyMaintenanceScheduler.schedule(this)

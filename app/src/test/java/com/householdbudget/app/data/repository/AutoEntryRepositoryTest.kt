@@ -89,6 +89,14 @@ class AutoEntryRepositoryTest {
         assertEquals(0, txCount())
     }
 
+    @Test fun lastFinanceNotificationAt_tracksWatchedAppsOnly() = runBlocking {
+        assertNull(repo.lastFinanceNotificationAt())
+        handle(n(CARD, "가짜카드", "광고 안내", at = T0))
+        handle(n(CARD, "가짜카드", "다른 안내", key = "k2", at = T0 + 60_000))
+        handle(n("com.other.app", "가짜", "승인 4,500원", at = T0 + 120_000))
+        assertEquals(T0 + 60_000, repo.lastFinanceNotificationAt())
+    }
+
     @Test fun noAmount_isLoggedOnly() = runBlocking {
         assertEquals(HandleOutcome.LOGGED_ONLY, handle(n(KBANK, "로그인 알림", "새 기기에서 로그인했어요")))
         assertEquals(1, count("notification_log"))

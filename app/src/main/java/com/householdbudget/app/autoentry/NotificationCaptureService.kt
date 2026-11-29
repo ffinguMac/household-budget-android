@@ -38,6 +38,20 @@ class NotificationCaptureService : NotificationListenerService() {
         }
     }
 
+    override fun onListenerConnected() {
+        val prefs = (application as? BudgetApplication)?.container?.userPreferencesRepository ?: return
+        val now = System.currentTimeMillis()
+        scope.launch { runCatching { prefs.markListenerConnected(now) } }
+    }
+
+    override fun onListenerDisconnected() {
+        val prefs = (application as? BudgetApplication)?.container?.userPreferencesRepository ?: return
+        val now = System.currentTimeMillis()
+        scope.launch { runCatching { prefs.markListenerDisconnected(now) } }
+        // 삼성 배터리 관리 등으로 풀린 경우 다시 붙여 달라고 한다. 접근을 끈 경우는 시스템이 무시한다.
+        AutoEntryHealthMonitor.requestRebind(this)
+    }
+
     override fun onDestroy() {
         scope.cancel()
         super.onDestroy()

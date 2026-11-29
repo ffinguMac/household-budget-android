@@ -31,6 +31,10 @@ interface NotificationLogDao {
     @Query("DELETE FROM notification_log WHERE post_time_ms < :cutoffMs")
     suspend fun deleteOlderThan(cutoffMs: Long): Int
 
+    /** 지켜보는 금융 앱 알림이 마지막으로 온 때. 없으면 null. */
+    @Query("SELECT MAX(post_time_ms) FROM notification_log")
+    suspend fun latestPostTime(): Long?
+
     @Query("SELECT COUNT(*) FROM notification_log")
     suspend fun count(): Int
 }

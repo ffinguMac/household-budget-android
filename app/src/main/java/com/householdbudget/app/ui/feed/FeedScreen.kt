@@ -69,6 +69,7 @@ import com.householdbudget.app.domain.BudgetPeriod
 import com.householdbudget.app.domain.CategoryKind
 import com.householdbudget.app.ui.BudgetViewModel
 import com.householdbudget.app.ui.archive.archiveMonthTitle
+import com.householdbudget.app.ui.autoentry.AutoEntryHealthBanner
 import com.householdbudget.app.ui.archive.periodResolver
 import com.householdbudget.app.ui.components.FitText
 import com.householdbudget.app.ui.components.BudgetProgressBar
@@ -114,6 +115,7 @@ fun FeedScreen(
     onOpenBudget: () -> Unit = {},
     cashBalance: Long? = null,
     onOpenCash: () -> Unit = {},
+    onOpenAutoEntry: () -> Unit = {},
 ) {
     val summary by budgetViewModel.ledgerSummary.collectAsStateWithLifecycle()
     val periodOffset by budgetViewModel.ledgerPeriodOffset.collectAsStateWithLifecycle()
@@ -194,6 +196,14 @@ fun FeedScreen(
                     if (!showSearch) query = ""
                     focusSearch = showSearch
                 },
+            )
+        }
+
+        item(key = "auto_health", contentType = "autoHealth") {
+            // 자동 기록이 멈춘 것은 예산보다 먼저 알아야 해서 히어로 위에 둔다. 문제가 없으면 높이 0.
+            AutoEntryHealthBanner(
+                onOpenAutoEntry = onOpenAutoEntry,
+                modifier = Modifier.padding(horizontal = ScreenHorizontalPadding).padding(bottom = Space.md),
             )
         }
 
