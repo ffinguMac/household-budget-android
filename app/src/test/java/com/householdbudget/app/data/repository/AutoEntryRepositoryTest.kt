@@ -349,6 +349,35 @@ class AutoEntryRepositoryTest {
         assertEquals("CHARGE", pending().single().reason)
     }
 
+    private suspend fun bankCharge(at: Long = T0) = handle(n(KBANK, "출금 10,000원", "네이버페이 충전 | 가짜통장(1234)", "kb$at", at))
+    private suspend fun payCharge(at: Long = T0) = handle(n(NPAY, "네이버페이", "네이버페이 충전 10,000원 완료", "np$at", at))
+
+    @Test fun charge_bankFirst_payAppEchoSkipped_andPurchaseStillRegisters() = runBlocking {
+        watched = setOf(KBANK, NPAY)
+        assertEquals(HandleOutcome.PENDING, bankCharge())
+        assertEquals(HandleOutcome.IGNORED, payCharge(T0 + 20_000))
+        assertEquals("CHARGE", pending().single().reason)
+        assertEquals("DUP_CROSS_APP", repo.observeIgnored().first().single().reason)
+        assertEquals(HandleOutcome.REGISTERED, handle(n(NPAY, "가짜페이", "결제 10,000원\n가짜커피", "k3", T0 + 40_000)))
+        assertEquals(1, txCount())
+    }
+
+    @Test fun charge_payAppFirst_bankEchoSkipped_evenAfterResolved() = runBlocking {
+        watched = setOf(KBANK, NPAY)
+        assertEquals(HandleOutcome.PENDING, payCharge())
+        repo.resolvePending(pending().single().id, null)              // 먼저 온 충전을 이미 정리했어도
+        assertEquals(HandleOutcome.IGNORED, bankCharge(T0 + 20_000))
+        assertEquals(emptyList<AutoEntryEntity>(), pending())
+        repo.restoreIgnored(repo.observeIgnored().first().single { it.packageName == KBANK }.id)
+        assertEquals("RESTORED", pending().single().reason)
+    }
+
+    @Test fun charge_otherAppOutsideWindow_isAskedAgain() = runBlocking {
+        watched = setOf(KBANK, NPAY)
+        assertEquals(HandleOutcome.PENDING, bankCharge())
+        assertEquals(HandleOutcome.PENDING, payCharge(T0 + AutoEntryRepository.CROSS_APP_WINDOW_MS + 1))
+    }
+
     @Test fun charge_recordedWhenPayAppNotWatched() = runBlocking {
         watched = setOf(KBANK)
         assertEquals(HandleOutcome.REGISTERED, handle(n(KBANK, "출금 10,000원", "네이버페이 충전 | 가짜통장(1234)")))

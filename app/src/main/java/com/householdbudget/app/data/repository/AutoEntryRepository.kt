@@ -112,6 +112,11 @@ class AutoEntryRepository(
             entryDao.insert(entry.copy(status = AutoEntryStatus.IGNORED, reason = ReviewReason.SELF_TRANSFER.name))
             return HandleOutcome.IGNORED
         }
+        // 은행 출금과 페이 앱 충전 완료처럼 같은 충전을 두 앱이 알리면 한 번만 묻는다. 건너뛴 항목에서 되살릴 수 있다.
+        if (decision == Decision.NeedsReview(ReviewReason.CHARGE) && chargeEcho(entry)) {
+            entryDao.insert(entry.copy(status = AutoEntryStatus.IGNORED, reason = ReviewReason.DUP_CROSS_APP.name))
+            return HandleOutcome.IGNORED
+        }
         val leaf = when (decision) {
             Decision.Ignore -> {
                 entryDao.insert(entry.copy(status = AutoEntryStatus.IGNORED))
@@ -143,6 +148,12 @@ class AutoEntryRepository(
                 e.direction, e.amountMinor, e.occurredEpochDay, e.packageName,
                 e.postedAtMs - CROSS_APP_WINDOW_MS, e.postedAtMs + CROSS_APP_WINDOW_MS,
             ) > 0
+
+    /** 다른 앱이 같은 금액·방향의 충전을 5분 안에 이미 알렸는지(정리 여부 무관). */
+    private suspend fun chargeEcho(e: AutoEntryEntity): Boolean =
+        entryDao.listSameAmount(e.amountMinor, e.postedAtMs - CROSS_APP_WINDOW_MS, e.postedAtMs + CROSS_APP_WINDOW_MS).any {
+            it.packageName != e.packageName && it.direction == e.direction && it.reason == ReviewReason.CHARGE.name
+        }
 
     /**
      * 다른 앱의 반대 방향 같은 금액(내 계좌끼리 옮긴 돈)이면 그쪽과 그 출금의 다른 앱 중복 알림을 건너뛴 항목으로 돌리고 true.
