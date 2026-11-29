@@ -48,6 +48,8 @@ class AppContainer(context: Context) {
         onPrefsRestored = { p ->
             if (p.reminderEnabled) ReminderScheduler.schedule(appContext, p.reminderHour) else ReminderScheduler.cancel(appContext)
         },
+        // 복원한 자료가 예전 파서 시절 것일 수 있다.
+        afterRestore = { autoEntryRepository.cleanLegacyLabels() },
     )
 
     val budgetRepository: BudgetRepository =

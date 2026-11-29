@@ -14,6 +14,7 @@ import com.householdbudget.app.domain.autoentry.AutoClassifier
 import com.householdbudget.app.domain.autoentry.Decision
 import com.householdbudget.app.domain.autoentry.Direction
 import com.householdbudget.app.domain.autoentry.LearnedRule
+import com.householdbudget.app.domain.autoentry.MerchantLabels
 import com.householdbudget.app.domain.autoentry.MerchantNormalizer
 import com.householdbudget.app.domain.autoentry.NotificationParsers
 import com.householdbudget.app.domain.autoentry.ReviewReason
@@ -35,6 +36,9 @@ data class IncomingNotification(
     val bigText: String,
     val isGroupSummary: Boolean = false,
 )
+
+/** 예전 이름표 정리에서 바뀐 행 수. */
+data class LabelCleanup(val rules: Int, val memos: Int, val entries: Int)
 
 enum class HandleOutcome { NOT_WATCHED, DUPLICATE, LOGGED_ONLY, IGNORED, PENDING, REGISTERED }
 
@@ -276,6 +280,49 @@ class AutoEntryRepository(
         // 충전(되살린 것 포함)을 배우면 이후 충전이 모두 등록되어 이중 기록된다. 사람에게 오간 돈은 매번 고른다.
         if (entry.reason in NEVER_LEARNED) return
         if (entry.merchantKey.isNotEmpty()) upsertRule(entry, newCategoryId)
+    }
+
+    /** 깃발이 없을 때만 정리하고, 정리가 커밋된 뒤에만 깃발을 세운다. */
+    suspend fun cleanLegacyLabelsOnce(isDone: suspend () -> Boolean, markDone: suspend () -> Unit) {
+        if (isDone()) return
+        cleanLegacyLabels()
+        markDone()
+    }
+
+    /**
+     * PR #38 전 파서가 남긴 "가맹점명: 가짜커피" 꼴 가맹점을 값만 남기게 고친다. 다시 돌려도 바뀌는 게 없다.
+     * 규칙은 깨끗한 키로 옮기되(이미 있으면 그쪽을 남김), 이름표만 있던 규칙은 지운다. 손으로 쓴 메모는 건드리지 않는다.
+     */
+    suspend fun cleanLegacyLabels(): LabelCleanup = mutex.withLock {
+        database.withTransaction {
+            var rules = 0
+            for (rule in ruleDao.all()) {
+                val raw = rule.displayName.takeIf { MerchantLabels.strip(it) != it }
+                    ?: rule.merchantKey.takeIf { MerchantLabels.strip(it) != it }
+                    ?: continue
+                rules++
+                val cleaned = MerchantLabels.strip(raw)
+                val newKey = cleaned?.let(MerchantNormalizer::normalize).orEmpty()
+                if (newKey != rule.merchantKey) ruleDao.deleteByKey(rule.merchantKey, rule.direction)
+                if (newKey.isNotEmpty() && (newKey == rule.merchantKey || ruleDao.getByKey(newKey, rule.direction) == null)) {
+                    ruleDao.upsert(rule.copy(merchantKey = newKey, displayName = cleaned!!))
+                }
+            }
+            var memos = 0
+            for (tx in transactionDao.all()) {
+                if (tx.source != TransactionSource.AUTO || MerchantLabels.strip(tx.memo) == tx.memo) continue
+                transactionDao.update(tx.copy(memo = MerchantLabels.strip(tx.memo).orEmpty()))
+                memos++
+            }
+            var entries = 0
+            for (e in entryDao.all()) {
+                if (MerchantLabels.strip(e.merchant) == e.merchant) continue
+                val merchant = MerchantLabels.strip(e.merchant).orEmpty()
+                entryDao.update(e.copy(merchant = merchant, merchantKey = MerchantNormalizer.normalize(merchant)))
+                entries++
+            }
+            LabelCleanup(rules, memos, entries)
+        }
     }
 
     /** 반환값은 지운 로그 수. 거래는 건드리지 않는다. */

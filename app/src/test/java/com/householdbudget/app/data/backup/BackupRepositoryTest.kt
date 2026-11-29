@@ -252,6 +252,20 @@ class BackupRepositoryTest {
         assertTrue(job.await().isSuccess)
     }
 
+    @Test fun restore_cleansLegacyLabelsAfterLockReleased() = runBlocking {
+        val custom = seed()
+        db.merchantRuleDao().upsert(MerchantRuleEntity("가맹점명:가짜커피", "OUT", "가맹점명: 가짜커피", custom, 3_000))
+        val json = repo.exportJson()
+        val autoRepo = com.householdbudget.app.data.repository.AutoEntryRepository(db, { emptySet() }, mutex = lock)
+        repo = BackupRepository(
+            context, db, prefs, lock, dir, "1.0", scope = CoroutineScope(Dispatchers.Default),
+            afterRestore = { autoRepo.cleanLegacyLabels() }, clock = { now },
+        )
+        assertTrue(restoreText(json).isSuccess)
+        assertEquals(custom, db.merchantRuleDao().getByKey("가짜커피", "OUT")!!.categoryId)
+        assertNull(db.merchantRuleDao().getByKey("가맹점명:가짜커피", "OUT"))
+    }
+
     @Test fun invalidFiles_areRejectedAndNothingChanges() = runBlocking {
         seed()
         val good = repo.exportJson()

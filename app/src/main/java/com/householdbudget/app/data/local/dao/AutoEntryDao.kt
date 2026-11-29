@@ -16,6 +16,9 @@ interface AutoEntryDao {
     @Update
     suspend fun update(e: AutoEntryEntity)
 
+    @Query("SELECT * FROM auto_entries")
+    suspend fun all(): List<AutoEntryEntity>
+
     @Query("SELECT * FROM auto_entries WHERE id = :id")
     suspend fun getById(id: Long): AutoEntryEntity?
 

@@ -57,6 +57,8 @@ class BackupRepository(
     private val scope: CoroutineScope,
     /** 복원된 설정에 맞춰 리마인더 예약을 다시 한다. */
     private val onPrefsRestored: suspend (BackupPrefs) -> Unit = {},
+    /** 복원 뒤 뮤텍스를 놓고 돈다(예전 이름표 정리 등). 실패해도 복원은 성공이다. */
+    private val afterRestore: suspend () -> Unit = {},
     private val clock: () -> Instant = Instant::now,
 ) {
     /** 마지막 복원 직전 상태. 되돌리기를 하면 그 직전 상태로 바뀐다(맞바꾸기). */
@@ -153,7 +155,7 @@ class BackupRepository(
     suspend fun restore(snapshot: BackupSnapshot): RestoreResult = guarded {
         saveSafetyCopy()
         replace(snapshot)
-    }
+    }.also { runCatching { afterRestore() } }
 
     /** 사본 상태와 지금 상태를 맞바꾼다. 사본이 없으면 null. */
     suspend fun undoRestore(): RestoreResult? = guarded {
@@ -161,7 +163,7 @@ class BackupRepository(
         val snapshot = BackupCodec.fromJson(safetyFile.readText()).getOrThrow()
         saveSafetyCopy()
         replace(snapshot)
-    }
+    }?.also { runCatching { afterRestore() } }
 
     // 취소돼도 DB와 설정이 반쯤만 바뀌지 않게 끝까지 간다.
     private suspend fun <T> guarded(block: suspend () -> T): T =
