@@ -336,6 +336,12 @@ class AutoEntryRepositoryTest {
         assertEquals(1, txCount())
     }
 
+    @Test fun labelledMerchant_memoAndKeyUseValueOnly() = runBlocking {
+        assertEquals(HandleOutcome.REGISTERED, handle(n(CARD, "가짜카드", "승인 4,500원\n가맹점 명 : 가짜커피")))
+        assertEquals("가짜커피", lastTx().memo)
+        assertEquals("가짜커피", db.autoEntryDao().findByTransactionId(lastTx().id)!!.merchantKey)
+    }
+
     @Test fun charge_afterSameAmountPayment_staysCharge() = runBlocking {
         watched = setOf(KBANK, NPAY)
         assertEquals(HandleOutcome.REGISTERED, handle(n(NPAY, "가짜페이", "결제 10,000원\n가짜커피", "k2")))

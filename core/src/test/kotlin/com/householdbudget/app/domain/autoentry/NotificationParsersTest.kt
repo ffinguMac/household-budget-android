@@ -63,4 +63,29 @@ class NotificationParsersTest {
         assertEquals(ParsedNotification(45, IN, "가짜카드 캐시백"), p("가짜은행", "입금 45원 | 가짜카드 캐시백"))
 
     @Test fun hugeBodyWithoutAmount_returnsNull() = assertNull(p("가짜은행", "가".repeat(100_000)))
+
+    private fun merchant(body: String) = p("가짜카드", "승인 4,500원\n$body\n11/18 12:34 누적 45,000원")?.merchant
+
+    @Test fun labelledMerchant_usesValueAfterLabel() {
+        listOf(
+            "가맹점명: 가짜커피", "가맹점명:가짜커피", "가맹점 명 : 가짜커피", "가맹점명：가짜커피", "가맹점: 가짜커피.",
+            "사용처: 가짜커피", "이용가맹점 가짜커피", "이용가맹점: 가짜커피", "상호: 가짜커피", "상호명 : 가짜커피",
+            "결제처: 가짜커피", "가맹점명 가짜커피", "가맹점명:\n가짜커피", "가맹점 명 ：\n가짜커피",
+            "[가짜카드 체크] 가짜카드사용 | 가맹점명: 가짜커피",
+        ).forEach { assertEquals(it, "가짜커피", merchant(it)) }
+    }
+
+    @Test fun labelledMerchant_keepsSpacesInValue() =
+        assertEquals("가짜커피 강남점", merchant("가맹점명: 가짜커피 강남점"))
+
+    @Test fun labelledMerchant_beatsLongerPiece() =
+        assertEquals(ParsedNotification(4500, OUT, "가짜커피"), p("가짜카드", "승인 4,500원\n아주 긴 카드 상품 이름 가짜플래티넘\n결제처: 가짜커피"))
+
+    @Test fun emptyLabel_fallsBackAndLabelIsNeverMerchant() {
+        assertEquals("별다방 강남점", p("가짜카드", "승인 12,000원\n별다방 강남점\n가맹점명:")?.merchant)
+        assertEquals("", p("가짜카드", "승인 12,000원\n가맹점명 :")?.merchant)
+    }
+
+    @Test fun labelWordInsideName_isNotALabel() =
+        assertEquals("가짜상호저축", p("가짜은행", "출금 3,000원 | 가짜상호저축")?.merchant)
 }
