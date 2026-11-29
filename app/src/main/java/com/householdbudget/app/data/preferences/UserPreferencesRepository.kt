@@ -85,6 +85,13 @@ class UserPreferencesRepository(context: Context) {
         dataStore.edit { it[DARK_THEME] = value }
     }
 
+    /** 예전 가맹점 이름표 정리를 마쳤는지(설치마다 한 번). */
+    suspend fun isLegacyLabelCleanupDone(): Boolean = dataStore.data.first()[LEGACY_LABEL_CLEANUP_DONE] ?: false
+
+    suspend fun markLegacyLabelCleanupDone() {
+        dataStore.edit { it[LEGACY_LABEL_CLEANUP_DONE] = true }
+    }
+
     /** 백업 복원: 설정을 한 번에 바꾼다(중간에 멈춰도 섞이지 않게). [lastSeenPeriodStart] null이면 지운다. */
     suspend fun restoreBackupPrefs(
         paydayDom: Int,
@@ -113,6 +120,7 @@ class UserPreferencesRepository(context: Context) {
         private val REMINDER_HOUR = intPreferencesKey("reminder_hour")
         private val APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
         private val DARK_THEME = booleanPreferencesKey("dark_theme")
+        private val LEGACY_LABEL_CLEANUP_DONE = booleanPreferencesKey("legacy_label_cleanup_done")
         private const val DEFAULT_PAYDAY_DOM = 25
         private const val DEFAULT_REMINDER_HOUR = 21
     }

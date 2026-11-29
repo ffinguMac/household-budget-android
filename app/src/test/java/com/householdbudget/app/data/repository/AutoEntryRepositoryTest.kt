@@ -806,6 +806,115 @@ class AutoEntryRepositoryTest {
         }
     }
 
+    private suspend fun legacyRule(display: String, categoryId: Long?, direction: String = "OUT", at: Long = 7L) =
+        db.merchantRuleDao().upsert(
+            MerchantRuleEntity(com.householdbudget.app.domain.autoentry.MerchantNormalizer.normalize(display), direction, display, categoryId, at),
+        )
+
+    private suspend fun legacyPending(merchant: String): Long = db.autoEntryDao().insert(
+        AutoEntryEntity(
+            logId = 1, packageName = CARD, occurredEpochDay = 0, postedAtMs = T0, amountMinor = 4500, direction = "OUT",
+            merchant = merchant, merchantKey = com.householdbudget.app.domain.autoentry.MerchantNormalizer.normalize(merchant),
+            status = AutoEntryStatus.PENDING, reason = "UNCLASSIFIED",
+        ),
+    )
+
+    @Test fun labelCleanup_movesRuleToCleanKey_keepingCategory() = runBlocking {
+        val cafe = leafId("EXPENSE", "식비", "카페")
+        legacyRule("가맹점 명: 가짜커피", cafe, at = 42L)
+        assertEquals(LabelCleanup(1, 0, 0), repo.cleanLegacyLabels())
+        val rule = db.merchantRuleDao().all().single()
+        assertEquals(MerchantRuleEntity("가짜커피", "OUT", "가짜커피", cafe, 42L), rule)
+    }
+
+    @Test fun labelCleanup_collisionKeepsExistingCleanRule() = runBlocking {
+        val cafe = leafId("EXPENSE", "식비", "카페")
+        legacyRule("가짜커피", cafe)
+        legacyRule("사용처：가짜커피", null)
+        repo.cleanLegacyLabels()
+        assertEquals(listOf(MerchantRuleEntity("가짜커피", "OUT", "가짜커피", cafe, 7L)), db.merchantRuleDao().all())
+    }
+
+    @Test fun labelCleanup_deletesBareLabelRule() = runBlocking {
+        legacyRule("가맹점 명:", leafId("EXPENSE", "식비", "카페"))
+        legacyRule("가짜커피", null, direction = "IN")
+        repo.cleanLegacyLabels()
+        assertEquals(listOf("가짜커피"), db.merchantRuleDao().all().map { it.merchantKey })
+    }
+
+    @Test fun labelCleanup_cleansAutoMemoOnly() = runBlocking {
+        val cafe = leafId("EXPENSE", "식비", "카페")
+        fun tx(memo: String, source: String) = TransactionEntity(occurredEpochDay = 0, amountMinor = 1, kind = "EXPENSE", categoryId = cafe, memo = memo, source = source)
+        val auto = db.transactionDao().insert(tx("가맹점명:가짜커피", TransactionSource.AUTO))
+        val bare = db.transactionDao().insert(tx("가맹점 명:", TransactionSource.AUTO))
+        val manual = db.transactionDao().insert(tx("가맹점명: 손메모", TransactionSource.MANUAL))
+        assertEquals(LabelCleanup(0, 2, 0), repo.cleanLegacyLabels())
+        assertEquals("가짜커피", db.transactionDao().getById(auto)!!.memo)
+        assertEquals("", db.transactionDao().getById(bare)!!.memo)
+        assertEquals("가맹점명: 손메모", db.transactionDao().getById(manual)!!.memo)
+    }
+
+    @Test fun labelCleanup_pendingEntryThenResolveLearnsCleanKey() = runBlocking {
+        val id = legacyPending("가맹점 명: 가짜커피")
+        assertEquals(LabelCleanup(0, 0, 1), repo.cleanLegacyLabels())
+        val e = db.autoEntryDao().getById(id)!!
+        assertEquals("가짜커피", e.merchant)
+        assertEquals("가짜커피", e.merchantKey)
+        val cafe = leafId("EXPENSE", "식비", "카페")
+        repo.resolvePending(id, cafe)
+        assertEquals(cafe, db.merchantRuleDao().getByKey("가짜커피", "OUT")!!.categoryId)
+        assertEquals("가짜커피", lastTx().memo)
+    }
+
+    @Test fun labelCleanup_bareLabelEntryLearnsNothing() = runBlocking {
+        val id = legacyPending("가맹점명:")
+        repo.cleanLegacyLabels()
+        assertEquals("", db.autoEntryDao().getById(id)!!.merchantKey)
+        repo.resolvePending(id, leafId("EXPENSE", "식비", "카페"))
+        assertEquals(0, db.merchantRuleDao().count())
+    }
+
+    @Test fun labelCleanup_secondRunChangesNothing() = runBlocking {
+        val cafe = leafId("EXPENSE", "식비", "카페")
+        legacyRule("가맹점명: 가짜커피", cafe)
+        legacyPending("사용처: 가짜빵")
+        db.transactionDao().insert(TransactionEntity(occurredEpochDay = 0, amountMinor = 1, kind = "EXPENSE", categoryId = cafe, memo = "상호: 가짜빵", source = TransactionSource.AUTO))
+        assertEquals(LabelCleanup(1, 1, 1), repo.cleanLegacyLabels())
+        val rules = db.merchantRuleDao().all()
+        val entries = db.autoEntryDao().all()
+        val txs = db.transactionDao().all()
+        assertEquals(LabelCleanup(0, 0, 0), repo.cleanLegacyLabels())
+        assertEquals(rules, db.merchantRuleDao().all())
+        assertEquals(entries, db.autoEntryDao().all())
+        assertEquals(txs, db.transactionDao().all())
+    }
+
+    @Test fun labelCleanupOnce_setsFlagOnlyAfterSuccess() = runBlocking {
+        var done = false
+        legacyRule("가맹점명: 가짜커피", null)
+        legacyPending("사용처: 가짜빵")
+        val w = db.openHelper.writableDatabase
+        w.execSQL("CREATE TRIGGER fail BEFORE UPDATE ON auto_entries BEGIN SELECT RAISE(ABORT, 'boom'); END")
+        assertEquals(true, runCatching { repo.cleanLegacyLabelsOnce({ done }, { done = true }) }.isFailure)
+        assertEquals(false, done)
+        // 한 트랜잭션이라 앞서 바꾼 것도 되돌아간다.
+        assertEquals(listOf("가맹점명:가짜커피"), db.merchantRuleDao().all().map { it.merchantKey })
+        w.execSQL("DROP TRIGGER fail")
+        repo.cleanLegacyLabelsOnce({ done }, { done = true })
+        assertEquals(true, done)
+        assertEquals(listOf("가짜커피"), db.merchantRuleDao().all().map { it.merchantKey })
+        // 깃발이 서면 다시 돌지 않는다.
+        legacyRule("가맹점명: 가짜빵", null)
+        repo.cleanLegacyLabelsOnce({ done }, { error("must not run") })
+        assertEquals(2, db.merchantRuleDao().count())
+    }
+
+    @Test fun labelCleanupOnce_withRealPrefsFlag() = runBlocking {
+        val prefs = UserPreferencesRepository(context)
+        repo.cleanLegacyLabelsOnce(prefs::isLegacyLabelCleanupDone, prefs::markLegacyLabelCleanupDone)
+        assertEquals(true, prefs.isLegacyLabelCleanupDone())
+    }
+
     @Test fun selfTransfer_depositEchoDoesNotChain() = runBlocking {
         watched = setOf(KBANK, CARD, TOSS, BANK2)
         transferOut(T0)

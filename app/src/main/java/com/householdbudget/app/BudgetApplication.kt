@@ -24,6 +24,12 @@ class BudgetApplication : Application() {
                 container.autoEntryRepository.purgeOldLogs()
             }
         }
+        applicationScope.launch {
+            runCatching {
+                val prefs = container.userPreferencesRepository
+                container.autoEntryRepository.cleanLegacyLabelsOnce(prefs::isLegacyLabelCleanupDone, prefs::markLegacyLabelCleanupDone)
+            }
+        }
         DailyMaintenanceScheduler.schedule(this)
         // 기록 리마인더가 켜져 있으면 예약을 재보장한다.
         applicationScope.launch {
