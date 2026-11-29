@@ -4,24 +4,24 @@ package com.householdbudget.app.domain.autoentry
 enum class AutoEntryHealth {
     OK, ACCESS_OFF, DISCONNECTED, QUIET;
 
+    /** 사용자가 손봐야 하는 고장. QUIET는 고장인지 알 수 없어 넣지 않는다. */
+    val isFailure: Boolean get() = this == ACCESS_OFF || this == DISCONNECTED
+
     companion object {
         const val MINUTE_MS = 60_000L
         const val DAY_MS = 24 * 60 * MINUTE_MS
-
-        /** 끊긴 뒤 이만큼 다시 붙지 않으면 멈춘 것으로 본다(앱 업데이트 등으로 잠깐 끊기는 것은 넘긴다). */
-        const val RECONNECT_GRACE_MS = 5 * MINUTE_MS
         const val QUIET_AFTER_MS = 4 * DAY_MS
         const val QUIET_DISMISS_MS = 7 * DAY_MS
         const val NUDGE_EVERY_MS = 2 * DAY_MS
 
         /**
          * 시각은 모두 epoch ms, 없으면 null. [setupAt]은 알림 접근이 처음 켜진 것을 본 때다.
-         * 한 번도 켠 적 없는 사람에게는 꺼져 있다고 조르지 않는다.
+         * 한 번도 켠 적 없는(또는 "쓰지 않을게요"를 고른) 사람에게는 꺼져 있다고 조르지 않는다.
+         * [listenerConnected]는 다시 붙여 달라고 한 번 요청한 뒤에 읽은 값이어야 한다.
          */
         fun evaluate(
             accessEnabled: Boolean,
-            lastConnectedAt: Long?,
-            lastDisconnectedAt: Long?,
+            listenerConnected: Boolean,
             lastFinanceNotificationAt: Long?,
             setupAt: Long?,
             quietDismissedAt: Long?,
@@ -29,11 +29,7 @@ enum class AutoEntryHealth {
         ): AutoEntryHealth {
             if (setupAt == null) return OK
             if (!accessEnabled) return ACCESS_OFF
-            if (lastDisconnectedAt != null && (lastConnectedAt == null || lastConnectedAt < lastDisconnectedAt) &&
-                now - lastDisconnectedAt >= RECONNECT_GRACE_MS
-            ) {
-                return DISCONNECTED
-            }
+            if (!listenerConnected) return DISCONNECTED
             val quiet = now - setupAt >= QUIET_AFTER_MS &&
                 (lastFinanceNotificationAt == null || now - lastFinanceNotificationAt >= QUIET_AFTER_MS)
             // "괜찮아요"는 새 금융 알림이 오거나 7일이 지나면 풀린다.
@@ -42,9 +38,8 @@ enum class AutoEntryHealth {
             return if (quiet && !dismissed) QUIET else OK
         }
 
-        /** 백그라운드 알림은 확실한 고장(꺼짐·끊김)에만, 48시간에 한 번까지. */
-        fun shouldNudge(health: AutoEntryHealth, lastNudgedAt: Long?, now: Long): Boolean =
-            (health == ACCESS_OFF || health == DISCONNECTED) &&
-                (lastNudgedAt == null || now - lastNudgedAt >= NUDGE_EVERY_MS)
+        /** 백그라운드 알림은 확실한 고장(꺼짐·끊김)에만, 고장 한 번에 한 번, 48시간에 한 번까지. */
+        fun shouldNudge(health: AutoEntryHealth, nudgedThisEpisode: Boolean, lastNudgedAt: Long?, now: Long): Boolean =
+            health.isFailure && !nudgedThisEpisode && (lastNudgedAt == null || now - lastNudgedAt >= NUDGE_EVERY_MS)
     }
 }

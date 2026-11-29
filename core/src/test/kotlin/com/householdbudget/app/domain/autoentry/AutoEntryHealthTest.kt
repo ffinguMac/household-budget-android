@@ -1,7 +1,6 @@
 package com.householdbudget.app.domain.autoentry
 
 import com.householdbudget.app.domain.autoentry.AutoEntryHealth.Companion.DAY_MS
-import com.householdbudget.app.domain.autoentry.AutoEntryHealth.Companion.MINUTE_MS
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -13,13 +12,12 @@ class AutoEntryHealthTest {
 
     private fun eval(
         access: Boolean = true,
-        connected: Long? = longAgo,
-        disconnected: Long? = null,
+        connected: Boolean = true,
         lastFinance: Long? = now - DAY_MS,
         setup: Long? = longAgo,
         dismissed: Long? = null,
         at: Long = now,
-    ) = AutoEntryHealth.evaluate(access, connected, disconnected, lastFinance, setup, dismissed, at)
+    ) = AutoEntryHealth.evaluate(access, connected, lastFinance, setup, dismissed, at)
 
     @Test fun healthyIsOk() = assertEquals(AutoEntryHealth.OK, eval())
 
@@ -27,20 +25,15 @@ class AutoEntryHealthTest {
 
     @Test fun neverSetUpIsNotNagged() = assertEquals(AutoEntryHealth.OK, eval(access = false, setup = null, lastFinance = null))
 
-    @Test fun disconnectedAfterGrace() =
-        assertEquals(AutoEntryHealth.DISCONNECTED, eval(disconnected = now - 5 * MINUTE_MS))
+    @Test fun disconnected() = assertEquals(AutoEntryHealth.DISCONNECTED, eval(connected = false))
 
-    @Test fun briefDisconnectWithinGraceIsOk() =
-        assertEquals(AutoEntryHealth.OK, eval(disconnected = now - 4 * MINUTE_MS))
-
-    @Test fun disconnectedNeverConnectedSinceInstall() =
-        assertEquals(AutoEntryHealth.DISCONNECTED, eval(connected = null, disconnected = now - DAY_MS))
-
-    @Test fun reconnectedIsOk() =
-        assertEquals(AutoEntryHealth.OK, eval(disconnected = now - DAY_MS, connected = now - DAY_MS + MINUTE_MS))
+    @Test fun reconnectedIsOk() = assertEquals(AutoEntryHealth.OK, eval(connected = true))
 
     @Test fun accessOffWinsOverDisconnected() =
-        assertEquals(AutoEntryHealth.ACCESS_OFF, eval(access = false, disconnected = now - DAY_MS))
+        assertEquals(AutoEntryHealth.ACCESS_OFF, eval(access = false, connected = false))
+
+    @Test fun optedOutIsNotNaggedEvenWhenDisconnected() =
+        assertEquals(AutoEntryHealth.OK, eval(access = false, connected = false, setup = null))
 
     @Test fun quietAtFourDays() {
         assertEquals(AutoEntryHealth.QUIET, eval(lastFinance = now - 4 * DAY_MS))
@@ -70,11 +63,13 @@ class AutoEntryHealthTest {
     @Test fun dismissDoesNotHideRealFailures() =
         assertEquals(AutoEntryHealth.ACCESS_OFF, eval(access = false, dismissed = now))
 
-    @Test fun nudgeOnlyForFailuresAndThrottled() {
-        assertTrue(AutoEntryHealth.shouldNudge(AutoEntryHealth.ACCESS_OFF, null, now))
-        assertTrue(AutoEntryHealth.shouldNudge(AutoEntryHealth.DISCONNECTED, now - 2 * DAY_MS, now))
-        assertFalse(AutoEntryHealth.shouldNudge(AutoEntryHealth.DISCONNECTED, now - 2 * DAY_MS + 1, now))
-        assertFalse(AutoEntryHealth.shouldNudge(AutoEntryHealth.QUIET, null, now))
-        assertFalse(AutoEntryHealth.shouldNudge(AutoEntryHealth.OK, null, now))
+    @Test fun nudgeOncePerEpisodeAndThrottled() {
+        fun nudge(h: AutoEntryHealth, episode: Boolean = false, last: Long? = null) = AutoEntryHealth.shouldNudge(h, episode, last, now)
+        assertTrue(nudge(AutoEntryHealth.ACCESS_OFF))
+        assertTrue(nudge(AutoEntryHealth.DISCONNECTED, last = now - 2 * DAY_MS))
+        assertFalse(nudge(AutoEntryHealth.DISCONNECTED, last = now - 2 * DAY_MS + 1))
+        assertFalse(nudge(AutoEntryHealth.ACCESS_OFF, episode = true, last = now - 30 * DAY_MS))
+        assertFalse(nudge(AutoEntryHealth.QUIET))
+        assertFalse(nudge(AutoEntryHealth.OK))
     }
 }

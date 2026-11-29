@@ -1,8 +1,6 @@
 package com.householdbudget.app.ui.autoentry
 
-import android.content.Intent
 import android.os.PowerManager
-import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -68,7 +66,7 @@ fun AutoEntrySettingsScreen(
 
     var accessGranted by remember { mutableStateOf(false) }
     var batteryUnrestricted by remember { mutableStateOf(false) }
-    val health = rememberAutoEntryHealth()
+    val health by rememberAutoEntryHealth()
     LifecycleResumeEffect(Unit) {
         accessGranted = NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
         batteryUnrestricted = context.getSystemService(PowerManager::class.java)
@@ -89,7 +87,7 @@ fun AutoEntrySettingsScreen(
         }
 
         item {
-            health.value?.let { status ->
+            health?.let { status ->
                 val failure = status.health == AutoEntryHealth.ACCESS_OFF || status.health == AutoEntryHealth.DISCONNECTED
                 val text = when (status.health) {
                     AutoEntryHealth.OK -> status.lastFinanceNotificationAt
@@ -110,7 +108,7 @@ fun AutoEntrySettingsScreen(
                         modifier = Modifier.weight(1f).padding(vertical = Space.md),
                     )
                     if (status.health == AutoEntryHealth.DISCONNECTED) {
-                        TextButton(onClick = { reconnect(context, scope, health) }) {
+                        TextButton(onClick = { reconnect(context, scope) }) {
                             Text(stringResource(R.string.auto_health_reconnect))
                         }
                     }
@@ -136,11 +134,9 @@ fun AutoEntrySettingsScreen(
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
-                    TextButton(onClick = {
-                        // 일부 기기에는 알림 접근 설정 화면이 없어서 일반 설정으로 대신 연다.
-                        runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
-                            .onFailure { runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS)) } }
-                    }) { Text(stringResource(R.string.auto_access_open)) }
+                    TextButton(onClick = { AutoEntryHealthMonitor.openListenerSettings(context) }) {
+                        Text(stringResource(R.string.auto_access_open))
+                    }
                 }
                 SettingsRowDivider()
                 SettingsActionRow(

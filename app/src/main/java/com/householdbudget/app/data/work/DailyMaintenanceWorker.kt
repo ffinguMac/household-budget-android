@@ -12,6 +12,7 @@ import com.householdbudget.app.MainActivity
 import com.householdbudget.app.R
 import com.householdbudget.app.autoentry.AutoEntryHealthMonitor
 import com.householdbudget.app.domain.autoentry.AutoEntryHealth
+import kotlin.coroutines.cancellation.CancellationException
 
 class DailyMaintenanceWorker(
     appContext: Context,
@@ -22,37 +23,40 @@ class DailyMaintenanceWorker(
             val app = applicationContext as? BudgetApplication ?: return Result.failure()
             app.container.budgetRepository.tryArchiveCompletedPeriods()
             app.container.autoEntryRepository.purgeOldLogs()
-            // 알림 실패로 정리 작업을 다시 돌리지 않는다.
-            runCatching { nudgeIfAutoEntryStopped(app) }
+            // 알림 실패로 정리 작업을 다시 돌리지 않는다. 취소는 그대로 올린다.
+            try {
+                nudgeIfAutoEntryStopped(app)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
             Result.success()
         } catch (_: Exception) {
             Result.retry()
         }
     }
 
-    /** 자동 기록이 꺼졌거나 끊겼으면 48시간에 한 번 알린다. */
+    /** 자동 기록이 꺼졌거나(다시 붙여 봐도) 끊겨 있으면 고장 한 번에 한 번, 48시간에 한 번까지 알린다. */
     private suspend fun nudgeIfAutoEntryStopped(app: BudgetApplication) {
         val now = System.currentTimeMillis()
         val health = AutoEntryHealthMonitor.check(app, now).health
-        if (health == AutoEntryHealth.DISCONNECTED) AutoEntryHealthMonitor.requestRebind(app)
         val prefs = app.container.userPreferencesRepository
-        if (!ReminderWorker.canPost(app) ||
-            !AutoEntryHealth.shouldNudge(health, prefs.autoEntryHealthTimes().nudgedAt, now)
-        ) {
+        val p = prefs.autoEntryHealthPrefs()
+        if (!ReminderWorker.canPost(app) || !AutoEntryHealth.shouldNudge(health, p.nudgedThisEpisode, p.nudgedAt, now)) {
             return
         }
         val manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         ReminderWorker.createChannel(app, manager)
         val contentIntent = PendingIntent.getActivity(
             app,
-            NOTIFICATION_ID,
+            AutoEntryHealthMonitor.NUDGE_NOTIFICATION_ID,
             Intent(app, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         manager.notify(
-            NOTIFICATION_ID,
+            AutoEntryHealthMonitor.NUDGE_NOTIFICATION_ID,
             NotificationCompat.Builder(app, ReminderWorker.CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setContentTitle(app.getString(R.string.auto_health_nudge_title))
@@ -62,9 +66,5 @@ class DailyMaintenanceWorker(
                 .build(),
         )
         prefs.markHealthNudged(now)
-    }
-
-    private companion object {
-        const val NOTIFICATION_ID = 1002
     }
 }
