@@ -112,14 +112,22 @@ class AutoEntryRepository(
             entryDao.insert(entry.copy(status = AutoEntryStatus.IGNORED, reason = ReviewReason.SELF_TRANSFER.name))
             return HandleOutcome.IGNORED
         }
+        // 은행 출금과 페이 앱 충전 완료처럼 같은 충전을 두 앱이 알리면 한 번만 묻는다. 건너뛴 항목에서 되살릴 수 있다.
+        if (decision == Decision.NeedsReview(ReviewReason.CHARGE) && chargeEcho(entry)) {
+            entryDao.insert(entry.copy(status = AutoEntryStatus.IGNORED, reason = ReviewReason.DUP_CROSS_APP.name))
+            return HandleOutcome.IGNORED
+        }
         val leaf = when (decision) {
             Decision.Ignore -> {
                 entryDao.insert(entry.copy(status = AutoEntryStatus.IGNORED))
                 return HandleOutcome.IGNORED
             }
             // 모르는 가맹점이라도 다른 앱의 같은 출금·입금이면 DUP_CROSS_APP으로 둬야 일괄 적용 때 두 번 등록되지 않는다.
-            is Decision.NeedsReview ->
-                return pending(entry, if (crossAppDuplicate(entry)) ReviewReason.DUP_CROSS_APP else decision.reason)
+            // 충전은 CHARGE로 남겨야 뒤이은 같은 금액 결제가 중복으로 잡히지 않는다(countCrossApp이 CHARGE를 뺀다).
+            is Decision.NeedsReview -> return pending(
+                entry,
+                if (decision.reason != ReviewReason.CHARGE && crossAppDuplicate(entry)) ReviewReason.DUP_CROSS_APP else decision.reason,
+            )
             is Decision.RegisterById -> categoryDao.getById(decision.categoryId)
             is Decision.RegisterByPath ->
                 decision.path.let { categoryDao.findLeafByPath(it.kind.storage, it.parent, it.child) }
@@ -140,6 +148,12 @@ class AutoEntryRepository(
                 e.direction, e.amountMinor, e.occurredEpochDay, e.packageName,
                 e.postedAtMs - CROSS_APP_WINDOW_MS, e.postedAtMs + CROSS_APP_WINDOW_MS,
             ) > 0
+
+    /** 다른 앱이 같은 금액·방향의 충전을 5분 안에 이미 알렸는지(정리 여부 무관). */
+    private suspend fun chargeEcho(e: AutoEntryEntity): Boolean =
+        entryDao.listSameAmount(e.amountMinor, e.postedAtMs - CROSS_APP_WINDOW_MS, e.postedAtMs + CROSS_APP_WINDOW_MS).any {
+            it.packageName != e.packageName && it.direction == e.direction && it.reason == ReviewReason.CHARGE.name
+        }
 
     /**
      * 다른 앱의 반대 방향 같은 금액(내 계좌끼리 옮긴 돈)이면 그쪽과 그 출금의 다른 앱 중복 알림을 건너뛴 항목으로 돌리고 true.
@@ -168,6 +182,7 @@ class AutoEntryRepository(
         val matched = close.firstOrNull {
             it.packageName != e.packageName && it.direction == opposite &&
                 it.reason != ReviewReason.RESTORED.name && it.reason != ReviewReason.DUP_CROSS_APP.name &&
+                it.reason != ReviewReason.CHARGE.name &&
                 (it.status == AutoEntryStatus.REGISTERED || it.status == AutoEntryStatus.PENDING)
         } ?: return false
         val echoes = others.filter {
@@ -258,8 +273,8 @@ class AutoEntryRepository(
 
     suspend fun learnFromCorrection(transactionId: Long, newCategoryId: Long) {
         val entry = entryDao.findByTransactionId(transactionId) ?: return
-        // 되살린 충전을 배우면 이후 충전이 모두 등록되어 이중 기록된다. 사람에게 오간 돈은 매번 고른다.
-        if (entry.reason == ReviewReason.RESTORED.name || entry.reason == ReviewReason.PERSON_TRANSFER.name) return
+        // 충전(되살린 것 포함)을 배우면 이후 충전이 모두 등록되어 이중 기록된다. 사람에게 오간 돈은 매번 고른다.
+        if (entry.reason in NEVER_LEARNED) return
         if (entry.merchantKey.isNotEmpty()) upsertRule(entry, newCategoryId)
     }
 
@@ -283,5 +298,6 @@ class AutoEntryRepository(
         const val LOG_TEXT_RETENTION_MS = 30 * 24 * 60 * 60_000L
 
         private val LEARNABLE_REASONS = setOf(ReviewReason.UNCLASSIFIED.name, ReviewReason.UNKNOWN_DIRECTION.name)
+        private val NEVER_LEARNED = setOf(ReviewReason.RESTORED.name, ReviewReason.PERSON_TRANSFER.name, ReviewReason.CHARGE.name)
     }
 }

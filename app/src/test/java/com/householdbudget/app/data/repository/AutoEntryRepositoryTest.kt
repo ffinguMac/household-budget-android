@@ -328,11 +328,54 @@ class AutoEntryRepositoryTest {
         assertEquals(HandleOutcome.REGISTERED, handle(n(CARD, "가짜카드", "승인 4,500원\n가짜커피", "k2", T0 + 86_400_000)))
     }
 
-    @Test fun charge_ignored_andPayAppPaymentStillRegistered() = runBlocking {
+    @Test fun charge_asks_andPayAppPaymentStillRegistered() = runBlocking {
         watched = setOf(KBANK, NPAY)
-        assertEquals(HandleOutcome.IGNORED, handle(n(KBANK, "출금 10,000원", "네이버페이 충전 | 가짜통장(1234)")))
+        assertEquals(HandleOutcome.PENDING, handle(n(KBANK, "출금 10,000원", "네이버페이 충전 | 가짜통장(1234)")))
+        assertEquals("CHARGE", pending().single().reason)
         assertEquals(HandleOutcome.REGISTERED, handle(n(NPAY, "가짜페이", "결제 10,000원\n가짜커피", "k2", T0 + 60_000)))
         assertEquals(1, txCount())
+    }
+
+    @Test fun labelledMerchant_memoAndKeyUseValueOnly() = runBlocking {
+        assertEquals(HandleOutcome.REGISTERED, handle(n(CARD, "가짜카드", "승인 4,500원\n가맹점 명 : 가짜커피")))
+        assertEquals("가짜커피", lastTx().memo)
+        assertEquals("가짜커피", db.autoEntryDao().findByTransactionId(lastTx().id)!!.merchantKey)
+    }
+
+    @Test fun charge_afterSameAmountPayment_staysCharge() = runBlocking {
+        watched = setOf(KBANK, NPAY)
+        assertEquals(HandleOutcome.REGISTERED, handle(n(NPAY, "가짜페이", "결제 10,000원\n가짜커피", "k2")))
+        assertEquals(HandleOutcome.PENDING, handle(n(KBANK, "출금 10,000원", "네이버페이 충전 | 가짜통장(1234)", "k1", T0 + 30_000)))
+        assertEquals("CHARGE", pending().single().reason)
+    }
+
+    private suspend fun bankCharge(at: Long = T0) = handle(n(KBANK, "출금 10,000원", "네이버페이 충전 | 가짜통장(1234)", "kb$at", at))
+    private suspend fun payCharge(at: Long = T0) = handle(n(NPAY, "네이버페이", "네이버페이 충전 10,000원 완료", "np$at", at))
+
+    @Test fun charge_bankFirst_payAppEchoSkipped_andPurchaseStillRegisters() = runBlocking {
+        watched = setOf(KBANK, NPAY)
+        assertEquals(HandleOutcome.PENDING, bankCharge())
+        assertEquals(HandleOutcome.IGNORED, payCharge(T0 + 20_000))
+        assertEquals("CHARGE", pending().single().reason)
+        assertEquals("DUP_CROSS_APP", repo.observeIgnored().first().single().reason)
+        assertEquals(HandleOutcome.REGISTERED, handle(n(NPAY, "가짜페이", "결제 10,000원\n가짜커피", "k3", T0 + 40_000)))
+        assertEquals(1, txCount())
+    }
+
+    @Test fun charge_payAppFirst_bankEchoSkipped_evenAfterResolved() = runBlocking {
+        watched = setOf(KBANK, NPAY)
+        assertEquals(HandleOutcome.PENDING, payCharge())
+        repo.resolvePending(pending().single().id, null)              // 먼저 온 충전을 이미 정리했어도
+        assertEquals(HandleOutcome.IGNORED, bankCharge(T0 + 20_000))
+        assertEquals(emptyList<AutoEntryEntity>(), pending())
+        repo.restoreIgnored(repo.observeIgnored().first().single { it.packageName == KBANK }.id)
+        assertEquals("RESTORED", pending().single().reason)
+    }
+
+    @Test fun charge_otherAppOutsideWindow_isAskedAgain() = runBlocking {
+        watched = setOf(KBANK, NPAY)
+        assertEquals(HandleOutcome.PENDING, bankCharge())
+        assertEquals(HandleOutcome.PENDING, payCharge(T0 + AutoEntryRepository.CROSS_APP_WINDOW_MS + 1))
     }
 
     @Test fun charge_recordedWhenPayAppNotWatched() = runBlocking {
@@ -416,9 +459,22 @@ class AutoEntryRepositoryTest {
         gate.complete(Unit); assertEquals(HandleOutcome.REGISTERED, held.await())
     }
 
+    @Test fun charge_resolvedOrCorrected_neverLearnsRule_andNextChargeAsksAgain() = runBlocking {
+        watched = setOf(KBANK, NPAY)
+        handle(n(KBANK, "출금 10,000원", "네이버페이 충전 | 가짜통장(1234)"))
+        repo.resolvePending(pending().single().id, leafId("EXPENSE", "쇼핑", "간편결제 충전"))
+        assertEquals(1, txCount())
+        repo.learnFromCorrection(lastTx().id, leafId("EXPENSE", "식비", "간식"))
+        assertEquals(0, repo.observeRules().first().size)
+        assertEquals(HandleOutcome.PENDING,
+            handle(n(KBANK, "출금 10,000원", "네이버페이 충전 | 가짜통장(1234)", "k9", T0 + 86_400_000)))
+        assertEquals("CHARGE", pending().single().reason)
+    }
+
     @Test fun restoreIgnored_chargeGoesToReview_thenRegisters_withoutLearningRule() = runBlocking {
         watched = setOf(KBANK, NPAY)
-        assertEquals(HandleOutcome.IGNORED, handle(n(KBANK, "출금 10,000원", "네이버페이 충전 | 가짜통장(1234)")))
+        assertEquals(HandleOutcome.PENDING, handle(n(KBANK, "출금 10,000원", "네이버페이 충전 | 가짜통장(1234)")))
+        repo.resolvePending(pending().single().id, null)              // 기록 안 함 → 건너뛴 항목
         val ignored = repo.observeIgnored().first().single()
         repo.restoreIgnored(ignored.id)
         assertEquals("RESTORED", pending().single().reason)
@@ -426,19 +482,20 @@ class AutoEntryRepositoryTest {
         repo.resolvePending(ignored.id, leafId("EXPENSE", "쇼핑", "간편결제 충전"))
         assertEquals(1, txCount()); assertEquals(10_000L, lastTx().amountMinor)
         assertEquals(0, repo.observeRules().first().size)              // 충전 문구를 규칙으로 배우지 않는다
-        assertEquals(HandleOutcome.IGNORED,
+        assertEquals(HandleOutcome.PENDING,
             handle(n(KBANK, "출금 10,000원", "네이버페이 충전 | 가짜통장(1234)", "k9", T0 + 86_400_000)))
     }
 
     @Test fun restoredCharge_correctingCategory_doesNotLearnRule() = runBlocking {
         watched = setOf(KBANK, NPAY)
         handle(n(KBANK, "출금 10,000원", "네이버페이 충전 | 가짜통장(1234)"))
+        repo.resolvePending(pending().single().id, null)
         val id = repo.observeIgnored().first().single().id
         repo.restoreIgnored(id)
         repo.resolvePending(id, leafId("EXPENSE", "쇼핑", "간편결제 충전"))
         repo.learnFromCorrection(lastTx().id, leafId("EXPENSE", "식비", "간식"))
         assertEquals(0, repo.observeRules().first().size)
-        assertEquals(HandleOutcome.IGNORED,
+        assertEquals(HandleOutcome.PENDING,
             handle(n(KBANK, "출금 10,000원", "네이버페이 충전 | 가짜통장(1234)", "k9", T0 + 86_400_000)))
     }
 

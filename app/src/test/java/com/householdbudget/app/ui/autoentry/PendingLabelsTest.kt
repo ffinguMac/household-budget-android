@@ -19,6 +19,7 @@ class PendingLabelsTest {
         assertEquals(R.string.auto_reason_unclassified, reasonLabelRes(null))
         assertEquals(R.string.auto_reason_restored, reasonLabelRes("RESTORED"))
         assertEquals(R.string.auto_reason_self_transfer, reasonLabelRes("SELF_TRANSFER"))
+        assertEquals(R.string.auto_reason_charge, reasonLabelRes("CHARGE"))
     }
 
     @Test fun roParticle_followsFinalConsonant() {

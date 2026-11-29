@@ -91,6 +91,7 @@ fun reasonLabelRes(reason: String?): Int =
         "RESTORED" -> R.string.auto_reason_restored
         "SELF_TRANSFER" -> R.string.auto_reason_self_transfer
         "PERSON_TRANSFER" -> R.string.auto_reason_person
+        "CHARGE" -> R.string.auto_reason_charge
         else -> R.string.auto_reason_unclassified
     }
 

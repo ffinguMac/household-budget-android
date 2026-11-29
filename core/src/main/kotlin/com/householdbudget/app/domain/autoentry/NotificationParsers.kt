@@ -25,8 +25,16 @@ object NotificationParsers {
     // 쿠폰·예정·청구·거절 같은 안내 문구는 금액·키워드가 있어도 거래가 아니다 → 방향 UNKNOWN(검토함).
     private val NOT_A_TRANSACTION = Regex("""예정|가능(?!\s*금?액)|쿠폰|혜택|청구|거절|실패|[하보가]세요|[하쓰]면|이상\s*(?:결제|사용|이용)""")
 
+    // "가맹점명: 가짜커피" 같은 이름표. 콜론이 없으면 이름표가 분명한 꼴(이용가맹점, 가맹점명)만, 같은 줄에 값이 이어질 때만 본다.
+    private val MERCHANT_LABEL = Regex(
+        """(?<![가-힣])(?:(?:이용)?가맹점(?:[^\S\n]*명)?|사용처|상호(?:[^\S\n]*명)?|결제처)[^\S\n]*[:：][^\S\n]*|""" +
+            """(?<![가-힣])(?:이용가맹점|가맹점[^\S\n]*명)[^\S\n]+(?=\S)""",
+    )
+    private val LABEL_WORD = Regex("""(?<![가-힣])(?:(?:이용)?가맹점(?:[^\S\n]*명)?|사용처|결제처|상호(?:[^\S\n]*명)?)(?![가-힣])""")
+
     // 가맹점이 아닌 조각. 지우지 않고 조각 경계로 바꿔서 한 줄짜리 문자도 토큰별로 나뉘게 한다.
     private val NAME_NOISE = listOf(
+        LABEL_WORD, // 값이 빈 이름표가 가맹점으로 남지 않게
         Regex("""\[[^\]\n|]{0,15}]|<[^>\n|]{0,15}>"""), // [Web발신] [KB] <새마을금고> [110-***-123456]
         AMOUNT,
         Regex("""[\d*\-]*(?:\d\*|\*\d|\*\*)[\d*\-]*"""), // 가린 계좌·카드 번호
@@ -125,6 +133,7 @@ object NotificationParsers {
     }
 
     private fun extractName(text: String): String {
+        labelledName(text)?.let { return it }
         SENTENCE_NAMES.firstNotNullOfOrNull { regex ->
             regex.find(text)?.takeUnless { "통장" in it.groupValues[1] || "계좌" in it.groupValues[1] }
         }?.let { match ->
@@ -136,6 +145,16 @@ object NotificationParsers {
             .filter { piece -> piece.any { it.isLetter() } }
         return pieces.filterNot { INSTITUTION.containsMatchIn(it) }.ifEmpty { pieces }
             .fold("") { longest, piece -> if (piece.length > longest.length) piece else longest }
+    }
+
+    /** 이름표 뒤 값(같은 줄, 비었으면 다음 줄)의 첫 조각. 값이 없으면 null → 기존 휴리스틱. */
+    private fun labelledName(text: String): String? = MERCHANT_LABEL.findAll(text).firstNotNullOfOrNull { label ->
+        val rest = text.substring(label.range.last + 1)
+        val sameLine = rest.substringBefore('\n')
+        val value = sameLine.ifBlank { rest.substringAfter('\n', "").substringBefore('\n') }
+        NAME_NOISE.fold(value) { acc, regex -> regex.replace(acc, "|") }
+            .split(PIECE_SEPARATOR).map(::cleanPiece)
+            .firstOrNull { piece -> piece.any { it.isLetter() } }
     }
 
     private fun cleanPiece(raw: String): String {
