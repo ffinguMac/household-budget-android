@@ -118,8 +118,11 @@ class AutoEntryRepository(
                 return HandleOutcome.IGNORED
             }
             // 모르는 가맹점이라도 다른 앱의 같은 출금·입금이면 DUP_CROSS_APP으로 둬야 일괄 적용 때 두 번 등록되지 않는다.
-            is Decision.NeedsReview ->
-                return pending(entry, if (crossAppDuplicate(entry)) ReviewReason.DUP_CROSS_APP else decision.reason)
+            // 충전은 CHARGE로 남겨야 뒤이은 같은 금액 결제가 중복으로 잡히지 않는다(countCrossApp이 CHARGE를 뺀다).
+            is Decision.NeedsReview -> return pending(
+                entry,
+                if (decision.reason != ReviewReason.CHARGE && crossAppDuplicate(entry)) ReviewReason.DUP_CROSS_APP else decision.reason,
+            )
             is Decision.RegisterById -> categoryDao.getById(decision.categoryId)
             is Decision.RegisterByPath ->
                 decision.path.let { categoryDao.findLeafByPath(it.kind.storage, it.parent, it.child) }
@@ -168,6 +171,7 @@ class AutoEntryRepository(
         val matched = close.firstOrNull {
             it.packageName != e.packageName && it.direction == opposite &&
                 it.reason != ReviewReason.RESTORED.name && it.reason != ReviewReason.DUP_CROSS_APP.name &&
+                it.reason != ReviewReason.CHARGE.name &&
                 (it.status == AutoEntryStatus.REGISTERED || it.status == AutoEntryStatus.PENDING)
         } ?: return false
         val echoes = others.filter {
@@ -258,8 +262,8 @@ class AutoEntryRepository(
 
     suspend fun learnFromCorrection(transactionId: Long, newCategoryId: Long) {
         val entry = entryDao.findByTransactionId(transactionId) ?: return
-        // 되살린 충전을 배우면 이후 충전이 모두 등록되어 이중 기록된다. 사람에게 오간 돈은 매번 고른다.
-        if (entry.reason == ReviewReason.RESTORED.name || entry.reason == ReviewReason.PERSON_TRANSFER.name) return
+        // 충전(되살린 것 포함)을 배우면 이후 충전이 모두 등록되어 이중 기록된다. 사람에게 오간 돈은 매번 고른다.
+        if (entry.reason in NEVER_LEARNED) return
         if (entry.merchantKey.isNotEmpty()) upsertRule(entry, newCategoryId)
     }
 
@@ -283,5 +287,6 @@ class AutoEntryRepository(
         const val LOG_TEXT_RETENTION_MS = 30 * 24 * 60 * 60_000L
 
         private val LEARNABLE_REASONS = setOf(ReviewReason.UNCLASSIFIED.name, ReviewReason.UNKNOWN_DIRECTION.name)
+        private val NEVER_LEARNED = setOf(ReviewReason.RESTORED.name, ReviewReason.PERSON_TRANSFER.name, ReviewReason.CHARGE.name)
     }
 }

@@ -37,11 +37,12 @@ interface AutoEntryDao {
     @Query("SELECT COUNT(*) FROM auto_entries WHERE status = :status")
     fun observeCountByStatus(status: String): Flow<Int>
 
-    /** 다른 앱이 같은 방향·금액·날짜로 이미 기록(또는 검토 대기)한 항목 수. */
+    /** 다른 앱이 같은 방향·금액·날짜로 이미 기록(또는 검토 대기)한 항목 수. 충전은 바로 뒤 같은 금액 결제를 중복으로 만들지 않게 뺀다. */
     @Query(
         "SELECT COUNT(*) FROM auto_entries WHERE direction = :direction AND amount_minor = :amountMinor " +
             "AND occurred_epoch_day = :epochDay AND package_name != :excludePackage " +
-            "AND status IN ('REGISTERED', 'PENDING') AND posted_at_ms BETWEEN :fromMs AND :toMs",
+            "AND status IN ('REGISTERED', 'PENDING') AND (reason IS NULL OR reason != 'CHARGE') " +
+            "AND posted_at_ms BETWEEN :fromMs AND :toMs",
     )
     suspend fun countCrossApp(direction: String, amountMinor: Long, epochDay: Long, excludePackage: String, fromMs: Long, toMs: Long): Int
 

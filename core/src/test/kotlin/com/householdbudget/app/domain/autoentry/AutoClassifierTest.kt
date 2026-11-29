@@ -42,14 +42,14 @@ class AutoClassifierTest {
     @Test fun learnedIgnore() = assertEquals(Decision.Ignore, c(4500, OUT, "가짜커피", learned = LearnedRule(null)))
     @Test fun learnedRule_appliesToUnknownDirection() =
         assertEquals(Decision.RegisterById(77), c(7000, UNKNOWN, "김가짜", learned = LearnedRule(77)))
-    @Test fun charge_whenPayAppWatched_isIgnored() =
-        assertEquals(Decision.Ignore, c(10000, OUT, "네이버페이", "출금 10,000원 네이버페이 충전", watched = setOf(KBANK, NPAY)))
+    @Test fun charge_whenPayAppWatched_asksAsCharge() =
+        assertEquals(Decision.NeedsReview(ReviewReason.CHARGE), c(10000, OUT, "네이버페이", "출금 10,000원 네이버페이 충전", watched = setOf(KBANK, NPAY)))
     @Test fun charge_whenPayAppNotWatched_isRecordedAsCharge() =
         assertEquals(path(EXPENSE, "쇼핑", "간편결제 충전"), c(10000, OUT, "네이버페이", "출금 10,000원 네이버페이 충전"))
     @Test fun payAppOwnPurchase_usesBuiltinRule() =
         assertEquals(path(EXPENSE, "식비", "카페"), c(4500, OUT, "가짜커피", "네이버페이 결제 4,500원 가짜커피", pkg = NPAY, watched = setOf(KBANK, NPAY)))
-    @Test fun payAppOwnTopUp_isIgnored() =
-        assertEquals(Decision.Ignore, c(10000, OUT, "", "네이버페이 충전 10,000원 완료", pkg = NPAY, watched = setOf(KBANK, NPAY)))
+    @Test fun payAppOwnTopUp_asksAsCharge() =
+        assertEquals(Decision.NeedsReview(ReviewReason.CHARGE), c(10000, OUT, "", "네이버페이 충전 10,000원 완료", pkg = NPAY, watched = setOf(KBANK, NPAY)))
     @Test fun cashbackAndInterest_goToIncome() {
         assertEquals(path(INCOME, "수입", "캐시백/이자"), c(120, IN, "캐시백", "입금 120원 캐시백"))
         assertEquals(path(INCOME, "수입", "캐시백/이자"), c(35, IN, "가짜은행", "입금 35원 예금이자"))

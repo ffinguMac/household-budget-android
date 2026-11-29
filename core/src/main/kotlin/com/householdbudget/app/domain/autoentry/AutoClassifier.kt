@@ -4,7 +4,7 @@ import com.householdbudget.app.domain.CategoryKind.EXPENSE
 import com.householdbudget.app.domain.CategoryKind.INCOME
 import com.householdbudget.app.domain.category.CategoryPath
 
-enum class ReviewReason { UNKNOWN_DIRECTION, UNCLASSIFIED, DUP_CROSS_APP, DUP_MANUAL, DUP_REPOST, RESTORED, SELF_TRANSFER, PERSON_TRANSFER }
+enum class ReviewReason { UNKNOWN_DIRECTION, UNCLASSIFIED, DUP_CROSS_APP, DUP_MANUAL, DUP_REPOST, RESTORED, SELF_TRANSFER, PERSON_TRANSFER, CHARGE }
 
 /** 호출자가 (정규화한 이름, 방향)으로 찾아 넘긴 규칙. categoryId == null 이면 "기록 안 함". */
 data class LearnedRule(val categoryId: Long?)
@@ -61,11 +61,12 @@ object AutoClassifier {
         val text = MerchantNormalizer.normalize(fullText)
 
         if (parsed.direction == Direction.OUT) {
+            // 지켜보는 간편결제 앱의 충전은 그 돈으로 결제할 때 따로 기록되므로, 조용히 건너뛰지 않고 매번 묻는다.
             KnownApps.CHARGE_APPS.firstOrNull { text.contains(it.keyword) }?.let { app ->
                 if (sourcePackage in app.packages) {
-                    if (text.contains("충전")) return Decision.Ignore
+                    if (text.contains("충전")) return Decision.NeedsReview(ReviewReason.CHARGE)
                 } else {
-                    return if (watchedPackages.any { it in app.packages }) Decision.Ignore
+                    return if (watchedPackages.any { it in app.packages }) Decision.NeedsReview(ReviewReason.CHARGE)
                     else Decision.RegisterByPath(CHARGE_PATH)
                 }
             }
