@@ -41,6 +41,7 @@ import com.householdbudget.app.autoentry.AutoEntryHealthMonitor
 import com.householdbudget.app.domain.autoentry.AutoEntryHealth
 import com.householdbudget.app.domain.autoentry.ReviewReason
 import com.householdbudget.app.ui.components.AppTopBar
+import com.householdbudget.app.ui.components.NotificationAccessDisclosure
 import com.householdbudget.app.ui.components.ScreenHorizontalPadding
 import com.householdbudget.app.ui.components.SectionHeader
 import com.householdbudget.app.ui.components.pushedBottomPadding
@@ -65,6 +66,8 @@ fun AutoEntrySettingsScreen(
     val scope = rememberCoroutineScope()
 
     var accessGranted by remember { mutableStateOf(false) }
+    var showDisclosure by remember { mutableStateOf(false) }
+    if (showDisclosure) NotificationAccessDisclosure(onDismiss = { showDisclosure = false })
     var batteryUnrestricted by remember { mutableStateOf(false) }
     val health by rememberAutoEntryHealth()
     LifecycleResumeEffect(Unit) {
@@ -134,7 +137,7 @@ fun AutoEntrySettingsScreen(
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
-                    TextButton(onClick = { AutoEntryHealthMonitor.openListenerSettings(context) }) {
+                    TextButton(onClick = { showDisclosure = true }) {
                         Text(stringResource(R.string.auto_access_open))
                     }
                 }

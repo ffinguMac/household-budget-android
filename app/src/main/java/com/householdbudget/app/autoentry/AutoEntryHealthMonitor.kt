@@ -66,6 +66,7 @@ object AutoEntryHealthMonitor {
         }
     }
 
+    /** Play 정책상 NotificationAccessDisclosure(동의 시트)에서만 부른다. 화면에서 바로 부르지 않는다. */
     fun openListenerSettings(context: Context) {
         // 일부 기기에는 알림 접근 설정 화면이 없어서 앱 정보 화면으로 대신 연다.
         runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
