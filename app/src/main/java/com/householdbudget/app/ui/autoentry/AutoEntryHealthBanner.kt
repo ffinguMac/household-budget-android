@@ -13,7 +13,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
@@ -25,6 +29,7 @@ import com.householdbudget.app.R
 import com.householdbudget.app.autoentry.AutoEntryHealthMonitor
 import com.householdbudget.app.autoentry.AutoEntryHealthStatus
 import com.householdbudget.app.domain.autoentry.AutoEntryHealth
+import com.householdbudget.app.ui.components.NotificationAccessDisclosure
 import com.householdbudget.app.ui.theme.Space
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -72,6 +77,7 @@ fun AutoEntryHealthBanner(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var showDisclosure by remember { mutableStateOf(false) }
     val health = status?.health ?: return
     if (health == AutoEntryHealth.OK) return
 
@@ -110,7 +116,7 @@ fun AutoEntryHealthBanner(
                     TextButton(onClick = { hideThen { prefsOf(context).clearAutoSetup() } }) {
                         Text(stringResource(R.string.auto_health_off_opt_out))
                     }
-                    TextButton(onClick = { AutoEntryHealthMonitor.openListenerSettings(context) }) {
+                    TextButton(onClick = { showDisclosure = true }) {
                         Text(stringResource(R.string.auto_health_off_action))
                     }
                 }
@@ -131,6 +137,7 @@ fun AutoEntryHealthBanner(
             }
         }
     }
+    if (showDisclosure) NotificationAccessDisclosure(onDismiss = { showDisclosure = false })
 }
 
 /** "방금" / "5분 전" / "2시간 전" / "3일 전". */

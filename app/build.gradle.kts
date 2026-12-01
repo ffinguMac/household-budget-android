@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -5,25 +7,45 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+// Play 업로드 키는 저장소 밖에 두고 루트의 keystore.properties(커밋 금지)로만 가리킨다.
+val keystoreFile = rootProject.file("keystore.properties")
+val keystoreProps = Properties().apply { if (keystoreFile.exists()) keystoreFile.inputStream().use(::load) }
+
 android {
     namespace = "com.householdbudget.app"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.householdbudget.app"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 1
-        versionName = "1.0"
+        versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (keystoreFile.exists()) {
+            create("release") {
+                storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            // 설치 가능한 release APK를 만들기 위해 debug 키로 서명한다(스토어 배포 없음).
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (keystoreFile.exists()) {
+                signingConfigs.getByName("release")
+            } else {
+                // 키가 없으면 로컬 설치용으로 debug 키 서명을 유지한다.
+                logger.warn("WARNING: keystore.properties 없음 → release 빌드를 debug 키로 서명합니다. 이 빌드는 Google Play에 올릴 수 없습니다.")
+                signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
