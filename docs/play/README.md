@@ -3,7 +3,7 @@
 문서: [스토어 등록정보](store-listing.md) · [데이터 보안·선언 답변](data-safety.md) · [테스터 안내](tester-guide.md)
 
 ## 준비
-- [ ] `{{CONTACT_EMAIL}}` 정하고 스토어 문서와 `docs/privacy/index.html`에 채우기
+- [ ] `ffingumac@gmail.com` 정하고 스토어 문서와 `docs/privacy/index.html`에 채우기
 - [ ] 개인정보처리방침 공개 확인: https://ffingumac.github.io/household-budget-android/privacy/ (GitHub Pages가 /docs에서 서빙되는지)
 - [ ] release 서명(keystore.properties)으로 AAB 빌드, Play 앱 서명 사용
 - [ ] 아이콘 512x512, 피처 그래픽 1024x500, 휴대폰 스크린샷 2장 이상(샘플 데이터, 실제 거래·은행 로고 없이)

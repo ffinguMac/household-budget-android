@@ -64,7 +64,7 @@
 - 이 앱은 대출, 송금, 결제 기능이 없는 개인용 가계부예요.
 
 개인정보처리방침: https://ffingumac.github.io/household-budget-android/privacy/
-문의: {{CONTACT_EMAIL}}
+문의: ffingumac@gmail.com
 ```
 
 ## 분류·태그
@@ -73,7 +73,7 @@
 - 유형: 앱 (게임 아님)
 - 태그 후보(콘솔에서 고르는 항목): 개인 재무 관리, 예산, 가계부 관련 항목
 - 검색 키워드(설명 본문에 자연스럽게 들어 있어야 해요): 가계부, 자동 기록, 결제 알림, 예산, 지출 관리, 월급 주기, 비상금, 오프라인
-- 연락처: 이메일 `{{CONTACT_EMAIL}}` (공개돼요. 웹사이트·전화는 선택)
+- 연락처: 이메일 `ffingumac@gmail.com` (공개돼요. 웹사이트·전화는 선택)
 - 개인정보처리방침 URL: https://ffingumac.github.io/household-budget-android/privacy/
 
 ## 주의
