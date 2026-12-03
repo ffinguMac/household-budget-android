@@ -16,7 +16,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.householdbudget.app"
+        applicationId = "io.github.ffingumac.householdbudget"
         minSdk = 26
         targetSdk = 36
         versionCode = 1

@@ -15,7 +15,6 @@ import kotlinx.coroutines.withContext
 
 /** 기간 내 거래를 CSV 파일로 내보내고 공유 Intent 를 만든다. */
 object CsvExporter {
-    private const val AUTHORITY = "com.householdbudget.app.fileprovider"
     private val FILE_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd")
     private val ROW_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd")
 
@@ -59,7 +58,7 @@ object CsvExporter {
         val file = File(dir, fileName)
         file.writeText(sb.toString(), Charsets.UTF_8)
 
-        val uri = FileProvider.getUriForFile(context, AUTHORITY, file)
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         val send =
             Intent(Intent.ACTION_SEND).apply {
                 type = "text/csv"
