@@ -6,10 +6,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.householdbudget.app.data.repository.BudgetRepository
@@ -38,10 +39,7 @@ fun BudgetNavHost(
     onOpenPendingHandled: () -> Unit = {},
 ) {
     val navController = rememberNavController()
-    LaunchedEffect(openPending) {
-        // 알림으로 열면 편집 화면이 떠 있어도 탭 화면으로 돌아간다. 처리 완료는 탭 화면이 알린다.
-        if (openPending) navController.popBackStack(BudgetRoutes.TABS, inclusive = false)
-    }
+    val currentEntry by navController.currentBackStackEntryAsState()
     NavHost(navController = navController, startDestination = BudgetRoutes.TABS) {
         composable(
             route = BudgetRoutes.TABS,
@@ -54,7 +52,8 @@ fun BudgetNavHost(
                 repository = repository,
                 onNavigateAdd = { navController.navigate(BudgetRoutes.ADD) },
                 onNavigateEdit = { id -> navController.navigate(BudgetRoutes.edit(id)) },
-                openPending = openPending,
+                // 편집 중에는 요청을 보류하고 사용자가 편집을 끝낸 뒤에만 검토 화면을 연다.
+                openPending = openPending && currentEntry?.destination?.route == BudgetRoutes.TABS,
                 onOpenPendingHandled = onOpenPendingHandled,
             )
         }

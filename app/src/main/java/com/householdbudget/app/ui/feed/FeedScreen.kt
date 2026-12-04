@@ -30,12 +30,15 @@ import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SearchOff
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -81,10 +84,13 @@ import com.householdbudget.app.ui.components.ScreenHorizontalPadding
 import com.householdbudget.app.ui.components.TransactionRow
 import com.householdbudget.app.ui.components.cardBorder
 import com.householdbudget.app.ui.theme.Space
+import com.householdbudget.app.ui.util.LocalAmountsHidden
+import com.householdbudget.app.ui.util.displayWon
 import com.householdbudget.app.ui.util.formatRangeShort
 import com.householdbudget.app.ui.util.formatShortDayLabel
 import com.householdbudget.app.ui.util.formatWon
 import com.householdbudget.app.ui.util.paydayCountdownLabel
+import com.householdbudget.app.ui.util.viewedAmount
 import java.time.LocalDate
 import kotlin.math.abs
 
@@ -221,6 +227,7 @@ fun FeedScreen(
                     periodEnter = periodEnter,
                     onResetPeriod = budgetViewModel::resetPeriod,
                     onOpenBudget = onOpenBudget,
+                    onAmountsHiddenChange = budgetViewModel::setAmountsHidden,
                     modifier = heroModifier,
                 )
             } else {
@@ -360,7 +367,7 @@ fun FeedScreen(
                                 stringResource(
                                     R.string.ledger_result_count_sum,
                                     filteredRows.size,
-                                    filteredSum.formatWon(),
+                                    filteredSum.displayWon(),
                                 )
                             } else {
                                 stringResource(R.string.ledger_result_count, filteredRows.size)
@@ -486,6 +493,7 @@ private fun FeedHeroCard(
     periodEnter: Modifier,
     onResetPeriod: () -> Unit,
     onOpenBudget: () -> Unit,
+    onAmountsHiddenChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val period = summary.period
@@ -499,22 +507,25 @@ private fun FeedHeroCard(
 
     val label: String
     val amount: String
+    val amountsHidden = LocalAmountsHidden.current
     val suffix: String?
     when {
         status == null -> {
             label = stringResource(pick(R.string.feed_hero_no_budget_label, R.string.feed_hero_no_budget_label_past))
             // 0원에는 부호를 붙이지 않는다.
-            amount = (if (summary.netMinor < 0) "−" else "") + abs(summary.netMinor).formatWon()
+            amount = viewedAmount(amountsHidden) {
+                (if (summary.netMinor < 0) "−" else "") + abs(summary.netMinor).formatWon()
+            }
             suffix = null
         }
         status.remainingMinor < 0 -> {
             label = stringResource(pick(R.string.feed_hero_over_label, R.string.feed_hero_over_label_past))
-            amount = (-status.remainingMinor).formatWon()
+            amount = (-status.remainingMinor).displayWon()
             suffix = stringResource(R.string.feed_hero_over_suffix)
         }
         else -> {
             label = stringResource(pick(R.string.feed_hero_left_label, R.string.feed_hero_left_label_past))
-            amount = status.remainingMinor.formatWon()
+            amount = status.remainingMinor.displayWon()
             suffix = stringResource(R.string.feed_hero_left_suffix)
         }
     }
@@ -565,25 +576,39 @@ private fun FeedHeroCard(
                     }
                 }
             }
-            Row(verticalAlignment = Alignment.Bottom) {
-                FitText(
-                    text = amount,
-                    style = MaterialTheme.typography.displaySmall,
-                    color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
-                )
-                if (suffix != null) {
-                    Text(
-                        text = suffix,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = Space.xs).alignByBaseline(),
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.Bottom) {
+                    FitText(
+                        text = amount,
+                        style = MaterialTheme.typography.displaySmall,
+                        color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
+                    )
+                    if (suffix != null) {
+                        Text(
+                            text = suffix,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = Space.xs).alignByBaseline(),
+                        )
+                    }
+                }
+                IconToggleButton(
+                    checked = amountsHidden,
+                    onCheckedChange = onAmountsHiddenChange,
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(
+                        imageVector = if (amountsHidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                        contentDescription = stringResource(
+                            if (amountsHidden) R.string.feed_show_amounts else R.string.settings_hide_amounts_title,
+                        ),
                     )
                 }
             }
             if (status != null && isCurrent && status.dailyAllowanceMinor > 0) {
                 Text(
-                    text = stringResource(R.string.feed_hero_daily, status.dailyAllowanceMinor.formatWon()),
+                    text = stringResource(R.string.feed_hero_daily, status.dailyAllowanceMinor.displayWon()),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -688,7 +713,7 @@ private fun CashBalanceRow(
             modifier = Modifier.weight(1f),
         )
         Text(
-            text = balance.formatWon(),
+            text = balance.displayWon(),
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )
@@ -726,7 +751,7 @@ private fun FeedDayCard(
             )
             if (day.expenseMinor > 0) {
                 Text(
-                    text = stringResource(R.string.budget_bar_spent, day.expenseMinor.formatWon()),
+                    text = stringResource(R.string.budget_bar_spent, day.expenseMinor.displayWon()),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -103,6 +103,31 @@ class AutoEntryRepositoryTest {
         assertEquals(0, count("auto_entries"))
     }
 
+    @Test fun groupAccountDeposit_doesNotCreateEntryOrMatchPersonalPurchase() = runBlocking {
+        assertEquals(HandleOutcome.REGISTERED, handle(n(CARD, "가짜카드", "승인 30,000원\n가짜커피")))
+        val groupDeposit = n(KBANK, "입금 30,000원", "김가짜 | 모임통장(1234)", "group", T0 + 1_000)
+        assertEquals(HandleOutcome.LOGGED_ONLY, handle(groupDeposit))
+        assertEquals(1, count("auto_entries"))
+        assertEquals(1, txCount())
+
+        val personalDeposit = n(KBANK, "입금 30,000원", "김가짜 | 생활통장(5678)", "personal", T0 + 3_600_000)
+        assertEquals(HandleOutcome.PENDING, handle(personalDeposit))
+        assertEquals("김가짜", pending().single().merchant)
+    }
+
+    @Test fun groupAccountInterest_isExcludedButPersonalInterestRegisters() = runBlocking {
+        val groupInterest = n(KBANK, "이자 지급 35원", "모임통장(1234)")
+        assertEquals(HandleOutcome.LOGGED_ONLY, handle(groupInterest))
+        assertEquals(0, count("auto_entries"))
+
+        val personalInterest = n(KBANK, "입금 35원", "예금이자 | 생활통장(5678)", "personal")
+        assertEquals(HandleOutcome.REGISTERED, handle(personalInterest))
+        assertEquals(1, txCount())
+        val tx = lastTx()
+        assertEquals(35L, tx.amountMinor)
+        assertEquals(leafId("INCOME", "수입", "캐시백/이자"), tx.categoryId)
+    }
+
     @Test fun groupSummary_isLoggedOnly() = runBlocking {
         val summary = IncomingNotification(CARD, "k1", T0, "가짜카드", "승인 4,500원\n가짜커피", "", isGroupSummary = true)
         assertEquals(HandleOutcome.LOGGED_ONLY, handle(summary))
@@ -138,10 +163,15 @@ class AutoEntryRepositoryTest {
         assertEquals(1, count("notification_log"))
     }
 
-    @Test fun sameContentWithin10s_isDuplicate() = runBlocking {
-        handle(n(CARD, "가짜카드", "승인 4,500원\n가짜커피"))
-        assertEquals(HandleOutcome.DUPLICATE, handle(n(CARD, "가짜카드", "승인 4,500원\n가짜커피", "k2", T0 + 9_000)))
+    @Test fun distinctKeyAt10s_goesToReviewAndItsRedeliveryIsDuplicate() = runBlocking {
+        val first = n(CARD, "가짜카드", "승인 4,500원\n가짜커피")
+        val second = first.copy(key = "k2", postTimeMs = T0 + 10_000)
+        assertEquals(HandleOutcome.REGISTERED, handle(first))
+        assertEquals(HandleOutcome.PENDING, handle(second))
+        assertEquals("DUP_REPOST", pending().single().reason)
+        assertEquals(HandleOutcome.DUPLICATE, handle(second))
         assertEquals(1, txCount())
+        assertEquals(2, count("notification_log"))
     }
 
     @Test fun sameContentAfter10s_isNewPayment() = runBlocking {
@@ -568,86 +598,92 @@ class AutoEntryRepositoryTest {
 
     private suspend fun ignored(): List<AutoEntryEntity> = repo.observeIgnored().first()
 
-    @Test fun selfTransfer_outThenIn_bothSkipped() = runBlocking {
+    @Test fun selfTransfer_outThenIn_preservesFirstPendingEntry() = runBlocking {
         assertEquals(HandleOutcome.PENDING, transferOut())
-        assertEquals(HandleOutcome.IGNORED, bankIn())
+        val first = pending().single()
+        assertEquals("PERSON_TRANSFER", first.reason)
+        assertEquals(HandleOutcome.PENDING, bankIn())
+        assertEquals(first, db.autoEntryDao().getById(first.id))
+        val incoming = pending().single { it.packageName == KBANK }
+        assertEquals("SELF_TRANSFER", incoming.reason)
+        assertEquals(emptyList<AutoEntryEntity>(), ignored())
         assertEquals(0, txCount())
-        assertEquals(emptyList<AutoEntryEntity>(), pending())
-        assertEquals(listOf("SELF_TRANSFER", "SELF_TRANSFER"), ignored().map { it.reason })
-        repo.restoreIgnored(ignored().single { it.packageName == KBANK }.id)
-        assertEquals("RESTORED", pending().single().reason)
+
+        val income = leafId("INCOME", "수입", "기타")
+        assertEquals(listOf(incoming), repo.resolvePending(incoming.id, income))
+        repo.learnFromCorrection(lastTx().id, income)
         assertEquals(0, db.merchantRuleDao().count())
+        assertEquals(listOf(first), pending())
     }
 
-    @Test fun selfTransfer_inThenOut_bothSkipped() = runBlocking {
-        assertEquals(HandleOutcome.PENDING, bankIn(at = T0))
-        assertEquals(HandleOutcome.IGNORED, transferOut(T0 + 150_000))
+    @Test fun selfTransfer_inThenOut_preservesFirstPendingEntry() = runBlocking {
+        // Callbacks can arrive out of timestamp order, including at the window boundary.
+        assertEquals(HandleOutcome.PENDING, bankIn(at = T0 + 180_000))
+        val first = pending().single()
+        assertEquals(HandleOutcome.PENDING, transferOut(T0))
+        assertEquals(first, db.autoEntryDao().getById(first.id))
+        assertEquals("SELF_TRANSFER", pending().single { it.packageName == CARD }.reason)
+        assertEquals(emptyList<AutoEntryEntity>(), ignored())
         assertEquals(0, txCount())
-        assertEquals(emptyList<AutoEntryEntity>(), pending())
-        assertEquals(2, ignored().count { it.reason == "SELF_TRANSFER" })
     }
 
-    @Test fun selfTransfer_registeredHalf_autoTxDeleted() = runBlocking {
+    @Test fun selfTransfer_preservesRegisteredAutoAndPriorCrossAppReview() = runBlocking {
+        watched = setOf(KBANK, CARD, NPAY)
         assertEquals(HandleOutcome.REGISTERED, cafeOut())
-        assertEquals(HandleOutcome.IGNORED, bankIn())
-        assertEquals(0, txCount())
-        assertEquals(listOf<Long?>(null, null), ignored().map { it.transactionId })
-    }
+        val tx = lastTx()
+        val registered = db.autoEntryDao().findByTransactionId(tx.id)!!
+        assertEquals(HandleOutcome.PENDING, payEcho(T0 + 5_000))
+        val crossApp = pending().single()
+        assertEquals("DUP_CROSS_APP", crossApp.reason)
 
-    @Test fun selfTransfer_neverDeletesManualOrMissingTx() = runBlocking {
-        cafeOut()
-        val auto = lastTx()
-        db.transactionDao().delete(auto)
-        db.transactionDao().insert(auto.copy(id = 0, source = TransactionSource.MANUAL))
-        assertEquals(HandleOutcome.IGNORED, bankIn())
+        assertEquals(HandleOutcome.PENDING, bankIn())
+        assertEquals("SELF_TRANSFER", pending().single { it.packageName == KBANK }.reason)
+        assertEquals(crossApp, db.autoEntryDao().getById(crossApp.id))
+        assertEquals(registered, db.autoEntryDao().getById(registered.id))
+        assertEquals(tx, db.transactionDao().getById(tx.id))
         assertEquals(1, txCount())
-        assertEquals(TransactionSource.MANUAL, lastTx().source)
     }
 
-    @Test fun selfTransfer_withPaymentAppEcho_recordsNothing_eitherOrder() = runBlocking {
-        watched = setOf(KBANK, CARD, NPAY)
-        cafeOut()
-        assertEquals(HandleOutcome.PENDING, payEcho(T0 + 10_000))
-        assertEquals(HandleOutcome.IGNORED, bankIn())
-        assertEquals(0, txCount())
-        assertEquals(emptyList<AutoEntryEntity>(), pending())
-        assertEquals(3, ignored().count { it.reason == "SELF_TRANSFER" })
+    @Test fun selfTransfer_preservesUserConfirmedAndEditedAutoTransaction() = runBlocking {
+        assertEquals(HandleOutcome.PENDING, transferOut())
+        val id = pending().single().id
+        repo.resolvePending(id, leafId("EXPENSE", "유동 지출", "기본"))
+        val edited = lastTx().copy(memo = "직접 고친 메모", amountMinor = 99_000, categoryId = leafId("EXPENSE", "식비", "간식"))
+        db.transactionDao().update(edited)
+        repo.learnFromCorrection(edited.id, edited.categoryId)
+        val first = db.autoEntryDao().getById(id)
 
-        transferOut(T0 + 86_400_000)
-        bankIn(T0 + 86_400_000 + 30_000)
-        assertEquals(HandleOutcome.IGNORED, payEcho(T0 + 86_400_000 + 60_000))
-        assertEquals(0, txCount())
-        assertEquals(emptyList<AutoEntryEntity>(), pending())
+        assertEquals(HandleOutcome.PENDING, bankIn())
+        assertEquals("SELF_TRANSFER", pending().single().reason)
+        assertEquals(first, db.autoEntryDao().getById(id))
+        assertEquals(edited, db.transactionDao().getById(edited.id))
+        assertEquals(1, txCount())
     }
 
-    @Test fun selfTransfer_userRegisteredEcho_isSkippedAndTxDeleted() = runBlocking {
-        watched = setOf(KBANK, CARD, NPAY)
-        cafeOut()
-        payEcho(T0 + 5_000)
-        repo.resolvePending(pending().single().id, leafId("EXPENSE", "유동 지출", "기본"))
-        assertEquals(2, txCount())
-        assertEquals(HandleOutcome.IGNORED, bankIn())
-        assertEquals(0, txCount())
-        assertEquals(3, ignored().count { it.reason == "SELF_TRANSFER" && it.transactionId == null })
+    @Test fun selfTransfer_preservesManualTransactionAndItsDuplicateReview() = runBlocking {
+        val manual = TransactionEntity(
+            occurredEpochDay = Instant.ofEpochMilli(T0).atZone(SEOUL).toLocalDate().toEpochDay(),
+            amountMinor = 100_000, kind = "EXPENSE", categoryId = leafId("EXPENSE", "식비", "카페"),
+            memo = "직접 기록", source = TransactionSource.MANUAL,
+        )
+        val manualId = db.transactionDao().insert(manual)
+        assertEquals(HandleOutcome.PENDING, cafeOut())
+        val first = pending().single()
+        assertEquals("DUP_MANUAL", first.reason)
+        assertEquals(HandleOutcome.PENDING, bankIn())
+        assertEquals("SELF_TRANSFER", pending().single { it.packageName == KBANK }.reason)
+        assertEquals(first, db.autoEntryDao().getById(first.id))
+        assertEquals(manual.copy(id = manualId), db.transactionDao().getById(manualId))
+        assertEquals(1, txCount())
     }
 
-    @Test fun selfTransfer_secondTransferAfterEcho_isPairedNotSwallowed() = runBlocking {
+    @Test fun afterPossibleTransfer_lateEchoUsesOrdinaryCrossAppReview() = runBlocking {
         watched = setOf(KBANK, CARD, NPAY)
         transferOut(T0)
-        payEcho(T0 + 5_000)
-        assertEquals(HandleOutcome.IGNORED, bankIn())
-        assertEquals(HandleOutcome.PENDING, transferOut(T0 + 120_000, "c2"))
-        assertEquals(HandleOutcome.IGNORED, bankIn(T0 + 150_000, key = "k8"))
-        assertEquals(emptyList<AutoEntryEntity>(), pending())
-        assertEquals(0, txCount())
-    }
-
-    @Test fun selfTransfer_echoDoesNotChain() = runBlocking {
-        watched = setOf(KBANK, CARD, NPAY, BANK2)
-        transferOut(T0)
-        bankIn()
-        assertEquals(HandleOutcome.IGNORED, payEcho(T0 + 200_000))
-        assertEquals(HandleOutcome.PENDING, payEcho(T0 + 380_000, BANK2))
+        bankIn(T0 + 10_000)
+        assertEquals(HandleOutcome.PENDING, payEcho(T0 + 200_000))
+        assertEquals("DUP_CROSS_APP", pending().single { it.packageName == NPAY }.reason)
+        assertEquals(emptyList<AutoEntryEntity>(), ignored())
     }
 
     @Test fun selfTransfer_sameBankTransferWithEcho_notMatched() = runBlocking {
@@ -655,38 +691,37 @@ class AutoEntryRepositoryTest {
         shopOut(amount = "100,000")
         assertEquals(HandleOutcome.PENDING, payEcho(T0 + 5_000))
         assertEquals(HandleOutcome.PENDING, bankIn())
+        assertEquals("DUP_CROSS_APP", pending().single { it.packageName == NPAY }.reason)
+        assertEquals("PERSON_TRANSFER", pending().single { it.direction == "IN" }.reason)
         assertEquals(3, pending().size)
     }
 
-    @Test fun selfTransfer_cardCancel_refundFirst_notMatched() = runBlocking {
-        cafeOut()
-        handle(n(CARD, "가짜카드", "승인취소 100,000원\n가짜커피", "c2", T0 + 30_000))
+    @Test fun afterPossibleTransfer_refundStillRegisters() = runBlocking {
+        assertEquals(HandleOutcome.REGISTERED, cafeOut())
         assertEquals(HandleOutcome.PENDING, bankIn())
+        assertEquals(HandleOutcome.REGISTERED, handle(n(CARD, "가짜카드", "승인취소 100,000원\n가짜커피", "c2", T0 + 90_000)))
         assertEquals(2, txCount())
+        assertEquals("SELF_TRANSFER", pending().single().reason)
+        assertEquals(emptyList<AutoEntryEntity>(), ignored())
     }
 
-    @Test fun selfTransfer_cardCancel_refundAfterPairing_isSkippedToo() = runBlocking {
-        cafeOut()
-        bankIn()
-        assertEquals(HandleOutcome.IGNORED, handle(n(CARD, "가짜카드", "승인취소 100,000원\n가짜커피", "c2", T0 + 90_000)))
-        assertEquals(0, txCount())
+    @Test fun selfTransfer_leavesLearnedIgnoreInEffect() = runBlocking {
+        assertEquals(HandleOutcome.REGISTERED, cafeOut())
+        db.merchantRuleDao().upsert(MerchantRuleEntity("가짜상회", "IN", "가짜상회", null, 0L))
+        assertEquals(HandleOutcome.IGNORED, shopIn(at = T0 + 30_000))
+        assertNull(ignored().single().reason)
         assertEquals(emptyList<AutoEntryEntity>(), pending())
-    }
-
-    @Test fun selfTransfer_restoredHalf_staysRestoredAfterLateNotification() = runBlocking {
-        watched = setOf(KBANK, CARD, NPAY)
-        transferOut()
-        bankIn()
-        repo.restoreIgnored(ignored().single { it.packageName == KBANK }.id)
-        assertEquals(HandleOutcome.PENDING, payEcho(T0 + 90_000))
-        assertEquals("RESTORED", pending().single { it.packageName == KBANK }.reason)
+        assertEquals(1, txCount())
     }
 
     @Test fun selfTransfer_windowIs180sInclusive() = runBlocking {
         transferOut(T0)
-        assertEquals(HandleOutcome.IGNORED, bankIn(T0 + 180_000))
+        assertEquals(HandleOutcome.PENDING, bankIn(T0 + 180_000))
+        assertEquals("SELF_TRANSFER", pending().single { it.packageName == KBANK }.reason)
         transferOut(T0 + 86_400_000, "c2")
-        assertEquals(HandleOutcome.PENDING, bankIn(T0 + 86_400_000 + 180_001, key = "k8"))
+        val outside = T0 + 86_400_000 + 180_001
+        assertEquals(HandleOutcome.PENDING, bankIn(outside, key = "k8"))
+        assertEquals("PERSON_TRANSFER", pending().single { it.postedAtMs == outside }.reason)
     }
 
     @Test fun selfTransfer_samePackage_notMatched() = runBlocking {
@@ -725,14 +760,6 @@ class AutoEntryRepositoryTest {
         repo.learnFromCorrection(lastTx().id, leafId("EXPENSE", "식비", "간식"))
         assertEquals(0, db.merchantRuleDao().count())
         assertEquals(HandleOutcome.PENDING, personOut("p3", T0 + 2 * 86_400_000))
-    }
-
-    @Test fun personTransfer_toMyOwnAccount_isStillSelfTransfer() = runBlocking {
-        assertEquals(HandleOutcome.PENDING, transferOut())
-        assertEquals("PERSON_TRANSFER", pending().single().reason)
-        assertEquals(HandleOutcome.IGNORED, bankIn())
-        assertEquals(emptyList<AutoEntryEntity>(), pending())
-        assertEquals(listOf("SELF_TRANSFER", "SELF_TRANSFER"), ignored().map { it.reason })
     }
 
     @Test fun cardPaymentAtNameLikeShop_isUnaffected() = runBlocking {
@@ -793,25 +820,6 @@ class AutoEntryRepositoryTest {
             listOf(KBANK to "PERSON_TRANSFER", TOSS to "DUP_CROSS_APP"),
             pending().sortedBy { it.postedAtMs }.map { it.packageName to it.reason },
         )
-    }
-
-    @Test fun selfTransfer_withTossDepositEcho_recordsNothing_anyOrder() = runBlocking {
-        watched = setOf(KBANK, CARD, TOSS)
-        val steps = mapOf<String, suspend (Long) -> HandleOutcome>(
-            "out" to { at -> transferOut(at, "c$at") },
-            "in" to { at -> bankIn(at, key = "k$at") },
-            "echo" to { at -> tossIn(at, "김가짜", "100,000") },
-        )
-        val orders = listOf("out", "in", "echo").let { (a, b, c) ->
-            listOf(listOf(a, b, c), listOf(a, c, b), listOf(b, a, c), listOf(b, c, a), listOf(c, a, b), listOf(c, b, a))
-        }
-        orders.forEachIndexed { i, order ->
-            val day = T0 + i * 86_400_000L
-            order.forEachIndexed { j, step -> steps.getValue(step)(day + j * 30_000L) }
-            assertEquals("$order", emptyList<AutoEntryEntity>(), pending())
-            assertEquals("$order", 0, txCount())
-            assertEquals("$order", 3 * (i + 1), ignored().count { it.reason == "SELF_TRANSFER" })
-        }
     }
 
     private suspend fun legacyRule(display: String, categoryId: Long?, direction: String = "OUT", at: Long = 7L) =
@@ -923,19 +931,19 @@ class AutoEntryRepositoryTest {
         assertEquals(true, prefs.isLegacyLabelCleanupDone())
     }
 
-    @Test fun selfTransfer_depositEchoDoesNotChain() = runBlocking {
-        watched = setOf(KBANK, CARD, TOSS, BANK2)
-        transferOut(T0)
-        bankIn()
-        assertEquals(HandleOutcome.IGNORED, tossIn(T0 + 200_000, "김가짜", "100,000"))
-        assertEquals(HandleOutcome.PENDING, handle(n(BANK2, "가짜은행", "입금 100,000원\n김가짜", "b1", T0 + 380_000)))
+    @Test fun legacyIgnoredSelfTransfer_canStillBeRestored() = runBlocking {
+        transferOut()
+        val legacy = pending().single().copy(status = AutoEntryStatus.IGNORED, reason = "SELF_TRANSFER")
+        db.autoEntryDao().update(legacy)
+        assertEquals(listOf(legacy), ignored())
+        repo.restoreIgnored(legacy.id)
+        assertEquals(legacy.copy(status = AutoEntryStatus.PENDING, reason = "RESTORED"), pending().single())
     }
 
     companion object {
         const val KBANK = "com.kbankwith.smartbank"
         const val CARD = "com.fake.card"
         const val NPAY = "com.naverfin.payapp"
-        const val BANK2 = "com.fake.bank2"
         const val TOSS = "viva.republica.toss"
         const val T0 = 1_800_000_000_000L
         val SEOUL: ZoneId = ZoneId.of("Asia/Seoul")

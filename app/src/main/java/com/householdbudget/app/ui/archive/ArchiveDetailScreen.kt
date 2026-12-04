@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.householdbudget.app.R
 import com.householdbudget.app.data.local.entity.ArchivedPeriodEntity
+import com.householdbudget.app.data.repository.ArchiveDeleteResult
 import com.householdbudget.app.data.repository.BudgetRepository
 import com.householdbudget.app.data.repository.HomeSummary
 import com.householdbudget.app.domain.BudgetPeriod
@@ -64,6 +65,7 @@ fun ArchiveDetailScreen(
     // header == null 만으로는 "불러오는 중"과 "없음"을 구분할 수 없다.
     var loaded by remember { mutableStateOf(false) }
     var confirmCount by remember { mutableStateOf<Int?>(null) }
+    var deletionBlocked by remember(archiveId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val today by repository.today.collectAsStateWithLifecycle()
 
@@ -204,13 +206,24 @@ fun ArchiveDetailScreen(
                 TextButton(onClick = {
                     confirmCount = null
                     scope.launch {
-                        repository.deleteArchivedPeriod(dh)
-                        onBack()
+                        when (repository.deleteArchivedPeriod(dh)) {
+                            ArchiveDeleteResult.DELETED -> onBack()
+                            ArchiveDeleteResult.OVERLAPS_CURRENT_PERIOD -> deletionBlocked = true
+                        }
                     }
                 }) { Text(stringResource(R.string.archive_delete_confirm_ok), color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
                 TextButton(onClick = { confirmCount = null }) { Text(stringResource(R.string.edit_dismiss)) }
+            },
+        )
+    }
+    if (deletionBlocked) {
+        AlertDialog(
+            onDismissRequest = { deletionBlocked = false },
+            text = { Text(stringResource(R.string.archive_delete_overlaps_current_period)) },
+            confirmButton = {
+                TextButton(onClick = { deletionBlocked = false }) { Text(stringResource(R.string.edit_confirm_ok)) }
             },
         )
     }

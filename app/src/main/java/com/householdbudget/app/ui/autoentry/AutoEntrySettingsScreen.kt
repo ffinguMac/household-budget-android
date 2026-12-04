@@ -32,7 +32,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.householdbudget.app.BudgetApplication
@@ -50,7 +49,7 @@ import com.householdbudget.app.ui.settings.SettingsGroupPanel
 import com.householdbudget.app.ui.settings.SettingsRowDivider
 import com.householdbudget.app.ui.theme.Space
 import com.householdbudget.app.ui.util.formatShortDayLabel
-import com.householdbudget.app.ui.util.formatWon
+import com.householdbudget.app.ui.util.displayWon
 import java.time.LocalDate
 import kotlinx.coroutines.launch
 
@@ -67,11 +66,17 @@ fun AutoEntrySettingsScreen(
 
     var accessGranted by remember { mutableStateOf(false) }
     var showDisclosure by remember { mutableStateOf(false) }
-    if (showDisclosure) NotificationAccessDisclosure(onDismiss = { showDisclosure = false })
+    if (showDisclosure) NotificationAccessDisclosure(
+        onDismiss = { showDisclosure = false },
+        onAlreadyGranted = {
+            accessGranted = true
+            reconnect(context, scope)
+        },
+    )
     var batteryUnrestricted by remember { mutableStateOf(false) }
     val health by rememberAutoEntryHealth()
     LifecycleResumeEffect(Unit) {
-        accessGranted = NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
+        accessGranted = AutoEntryHealthMonitor.accessEnabled(context)
         batteryUnrestricted = context.getSystemService(PowerManager::class.java)
             ?.isIgnoringBatteryOptimizations(context.packageName) == true
         onPauseOrDispose {}
@@ -90,12 +95,13 @@ fun AutoEntrySettingsScreen(
         }
 
         item {
-            health?.let { status ->
+            health?.takeIf { it.hasNotificationConsent }?.let { status ->
                 val failure = status.health == AutoEntryHealth.ACCESS_OFF || status.health == AutoEntryHealth.DISCONNECTED
                 val text = when (status.health) {
-                    AutoEntryHealth.OK -> status.lastFinanceNotificationAt
-                        ?.let { stringResource(R.string.auto_health_ok_last, agoLabel(it)) }
-                        ?: stringResource(R.string.auto_health_ok)
+                    AutoEntryHealth.OK -> if (accessGranted) {
+                        status.lastFinanceNotificationAt?.let { stringResource(R.string.auto_health_ok_last, agoLabel(it)) }
+                            ?: stringResource(R.string.auto_health_ok)
+                    } else stringResource(R.string.auto_access_off)
                     AutoEntryHealth.ACCESS_OFF -> stringResource(R.string.auto_health_off_title)
                     AutoEntryHealth.DISCONNECTED -> stringResource(R.string.auto_health_stopped_title)
                     AutoEntryHealth.QUIET -> stringResource(R.string.auto_health_quiet_title)
@@ -133,12 +139,16 @@ fun AutoEntrySettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = stringResource(if (accessGranted) R.string.auto_access_on else R.string.auto_access_off),
+                        text = stringResource(when {
+                            health?.hasNotificationConsent == false -> R.string.auto_consent_missing
+                            accessGranted && health?.hasNotificationConsent == true -> R.string.auto_access_on
+                            else -> R.string.auto_access_off
+                        }),
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     TextButton(onClick = { showDisclosure = true }) {
-                        Text(stringResource(R.string.auto_access_open))
+                        Text(stringResource(if (health?.hasNotificationConsent == false) R.string.auto_consent_setup else R.string.auto_access_open))
                     }
                 }
                 SettingsRowDivider()
@@ -238,7 +248,7 @@ fun AutoEntrySettingsScreen(
                                 style = MaterialTheme.typography.bodyLarge,
                                 modifier = Modifier.weight(1f),
                             )
-                            Text(e.amountMinor.formatWon(), style = MaterialTheme.typography.titleMedium)
+                            Text(e.amountMinor.displayWon(), style = MaterialTheme.typography.titleMedium)
                         }
                         Text(
                             LocalDate.ofEpochDay(e.occurredEpochDay).formatShortDayLabel(),

@@ -21,7 +21,6 @@ import com.householdbudget.app.domain.autoentry.ReviewReason
 import java.security.MessageDigest
 import java.time.Instant
 import java.time.ZoneId
-import kotlin.math.abs
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
@@ -73,9 +72,10 @@ class AutoEntryRepository(
         val body = n.bigText.ifEmpty { n.text }
         // 요약 알림은 자식 알림과 해시가 겹쳐 실제 결제를 DUPLICATE로 삼키지 않게 한다.
         val hash = sha256Hex((if (n.isGroupSummary) "summary\n" else "") + "$pkg\n${n.title}\n$body")
-        if (logDao.countSimilar(pkg, hash, n.postTimeMs - ECHO_WINDOW_MS, n.postTimeMs + ECHO_WINDOW_MS) > 0) {
-            return HandleOutcome.DUPLICATE
-        }
+        val sameKey = logDao.hasSameKeyForContent(
+            pkg, n.key, hash, n.postTimeMs - ECHO_WINDOW_MS, n.postTimeMs + ECHO_WINDOW_MS,
+        )
+        if (sameKey == true) return HandleOutcome.DUPLICATE
         val logId = logDao.insert(
             NotificationLogEntity(
                 packageName = pkg, notificationKey = n.key, postTimeMs = n.postTimeMs,
@@ -100,8 +100,6 @@ class AutoEntryRepository(
         // 여기부터는 모든 경로가 auto_entries 행을 만든다.
         logDao.setText(logId, n.title.take(NotificationParsers.TITLE_CAP), body.take(NotificationParsers.BODY_CAP))
         val key = MerchantNormalizer.normalize(parsed.merchant)
-        val learned = if (key.isEmpty()) null else learnedRule(key, parsed.direction.name)
-        val decision = AutoClassifier.classify(parsed, "${n.title}\n$body", pkg, watched, learned)
 
         val day = Instant.ofEpochMilli(n.postTimeMs).atZone(zoneId).toLocalDate().toEpochDay()
         val entry = AutoEntryEntity(
@@ -109,12 +107,12 @@ class AutoEntryRepository(
             amountMinor = parsed.amountMinor, direction = parsed.direction.name,
             merchant = parsed.merchant, merchantKey = key, status = AutoEntryStatus.PENDING,
         )
-        if (sameKeyTexts.isNotEmpty()) return pending(entry, ReviewReason.DUP_REPOST)
-        // shortcut: 카드 결제와 무관한 입금이 다른 앱에서 3분 안에 똑같은 금액으로 오면 둘 다 건너뛰고, 이체 직후 5분 안에 다른 앱이
-        // 같은 금액 출금·입금을 알리면 메아리로 보고 건너뛴다. 규칙으로 무시된 출금이 먼저 오면 짝을 못 찾는다. 사용자는 건너뛴 항목에서 되살릴 수 있다.
-        if (selfTransfer(entry)) {
-            entryDao.insert(entry.copy(status = AutoEntryStatus.IGNORED, reason = ReviewReason.SELF_TRANSFER.name))
-            return HandleOutcome.IGNORED
+        if (sameKey == false || sameKeyTexts.isNotEmpty()) return pending(entry, ReviewReason.DUP_REPOST)
+        val learned = if (key.isEmpty()) null else learnedRule(key, parsed.direction.name)
+        val decision = AutoClassifier.classify(parsed, "${n.title}\n$body", pkg, watched, learned)
+        // A possible transfer only affects the incoming entry; amount and time cannot verify either transaction.
+        if (decision != Decision.Ignore && decision != Decision.NeedsReview(ReviewReason.CHARGE) && selfTransfer(entry)) {
+            return pending(entry, ReviewReason.SELF_TRANSFER)
         }
         // 은행 출금과 페이 앱 충전 완료처럼 같은 충전을 두 앱이 알리면 한 번만 묻는다. 건너뛴 항목에서 되살릴 수 있다.
         if (decision == Decision.NeedsReview(ReviewReason.CHARGE) && chargeEcho(entry)) {
@@ -155,50 +153,21 @@ class AutoEntryRepository(
 
     /** 다른 앱이 같은 금액·방향의 충전을 5분 안에 이미 알렸는지(정리 여부 무관). */
     private suspend fun chargeEcho(e: AutoEntryEntity): Boolean =
-        entryDao.listSameAmount(e.amountMinor, e.postedAtMs - CROSS_APP_WINDOW_MS, e.postedAtMs + CROSS_APP_WINDOW_MS).any {
-            it.packageName != e.packageName && it.direction == e.direction && it.reason == ReviewReason.CHARGE.name
-        }
+        entryDao.hasChargeEcho(
+            e.amountMinor, e.direction, e.packageName,
+            e.postedAtMs - CROSS_APP_WINDOW_MS, e.postedAtMs + CROSS_APP_WINDOW_MS,
+        )
 
-    /**
-     * 다른 앱의 반대 방향 같은 금액(내 계좌끼리 옮긴 돈)이면 그쪽과 그 출금의 다른 앱 중복 알림을 건너뛴 항목으로 돌리고 true.
-     * 이미 건너뛴 이체의 출금·입금을 다른 앱이 늦게 알린 것(토스 등)과, 건너뛴 출금의 같은 앱 취소도 true.
-     */
     private suspend fun selfTransfer(e: AutoEntryEntity): Boolean {
-        val skipped = ReviewReason.SELF_TRANSFER.name
-        val all = entryDao.listSameAmount(e.amountMinor, e.postedAtMs - CROSS_APP_WINDOW_MS, e.postedAtMs + CROSS_APP_WINDOW_MS)
-        val (own, others) = all.partition { it.packageName == e.packageName }
-        val close = all.filter { abs(it.postedAtMs - e.postedAtMs) <= SELF_TRANSFER_WINDOW_MS }
-        fun List<AutoEntryEntity>.hasSkipped(dir: Direction) = any { it.direction == dir.name && it.reason == skipped }
-        // 출금을 이체로 건너뛴 뒤 같은 앱이 취소를 알리면 취소 수입만 남지 않게 함께 건너뛴다.
-        if (e.direction == Direction.REFUND.name) return close.filter { it.packageName == e.packageName }.hasSkipped(Direction.OUT)
-        // 늦게 온 출금·입금 메아리. 짝의 양쪽이 모두 건너뛰어졌어야 하고(메아리끼리 이어지지 않게), 이 앱의 같은 방향이 이미 건너뛰어졌으면 새 거래다.
-        if ((e.direction == Direction.OUT.name || e.direction == Direction.IN.name) &&
-            !own.any { it.direction == e.direction && it.reason == skipped } &&
-            others.hasSkipped(Direction.OUT) && others.hasSkipped(Direction.IN)
-        ) return true
         val opposite = when (e.direction) {
             Direction.IN.name -> Direction.OUT.name
             Direction.OUT.name -> Direction.IN.name
             else -> return false
         }
-        // 같은 금액 취소가 가까이 있으면 결제 취소의 입금일 수 있어 예전처럼 둔다.
-        if (close.any { it.direction == Direction.REFUND.name }) return false
-        val matched = close.firstOrNull {
-            it.packageName != e.packageName && it.direction == opposite &&
-                it.reason != ReviewReason.RESTORED.name && it.reason != ReviewReason.DUP_CROSS_APP.name &&
-                it.reason != ReviewReason.CHARGE.name &&
-                (it.status == AutoEntryStatus.REGISTERED || it.status == AutoEntryStatus.PENDING)
-        } ?: return false
-        val echoes = others.filter {
-            it.direction == matched.direction && it.reason == ReviewReason.DUP_CROSS_APP.name &&
-                it.status != AutoEntryStatus.IGNORED
-        }
-        (listOf(matched) + echoes).forEach { m ->
-            m.transactionId?.let { transactionDao.getById(it) }?.takeIf { it.source == TransactionSource.AUTO }
-                ?.let { transactionDao.delete(it) }
-            entryDao.update(m.copy(status = AutoEntryStatus.IGNORED, reason = skipped, transactionId = null))
-        }
-        return true
+        return entryDao.hasTransferCandidate(
+            e.amountMinor, opposite, e.packageName,
+            e.postedAtMs - SELF_TRANSFER_WINDOW_MS, e.postedAtMs + SELF_TRANSFER_WINDOW_MS,
+        )
     }
 
     /** 규칙의 카테고리가 DB에 없으면 규칙이 없는 것으로 본다. */
@@ -348,6 +317,8 @@ class AutoEntryRepository(
         const val LOG_TEXT_RETENTION_MS = 30 * 24 * 60 * 60_000L
 
         private val LEARNABLE_REASONS = setOf(ReviewReason.UNCLASSIFIED.name, ReviewReason.UNKNOWN_DIRECTION.name)
-        private val NEVER_LEARNED = setOf(ReviewReason.RESTORED.name, ReviewReason.PERSON_TRANSFER.name, ReviewReason.CHARGE.name)
+        private val NEVER_LEARNED = setOf(
+            ReviewReason.RESTORED.name, ReviewReason.PERSON_TRANSFER.name, ReviewReason.CHARGE.name, ReviewReason.SELF_TRANSFER.name,
+        )
     }
 }

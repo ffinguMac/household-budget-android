@@ -125,16 +125,22 @@ abstract class AppDatabase : RoomDatabase() {
         private val MIGRATION_3_4 =
             object : Migration(3, 4) {
                 override fun migrate(db: SupportSQLiteDatabase) {
+                    // Move the old tables aside so the replacement foreign keys can name `categories`
+                    // directly, even on SQLite versions that do not rewrite them when enforcement is off.
+                    db.execSQL("ALTER TABLE `transactions` RENAME TO `transactions_v3`")
+                    db.execSQL("ALTER TABLE `recurring_rules` RENAME TO `recurring_rules_v3`")
+                    db.execSQL("ALTER TABLE `categories` RENAME TO `categories_v3`")
+
                     // ── categories 테이블 재생성 (parent_id, kind 추가, is_income 제거) ──
                     db.execSQL(
                         """
-                        CREATE TABLE IF NOT EXISTS `categories_new` (
+                        CREATE TABLE IF NOT EXISTS `categories` (
                           `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
                           `name` TEXT NOT NULL,
                           `kind` TEXT NOT NULL,
                           `parent_id` INTEGER,
                           `sort_order` INTEGER NOT NULL,
-                          FOREIGN KEY(`parent_id`) REFERENCES `categories_new`(`id`)
+                          FOREIGN KEY(`parent_id`) REFERENCES `categories`(`id`)
                             ON UPDATE NO ACTION ON DELETE CASCADE
                         )
                         """.trimIndent(),
@@ -142,80 +148,57 @@ abstract class AppDatabase : RoomDatabase() {
                     // 기존 카테고리들을 대분류(parent_id=NULL)로 복사. is_income → kind 변환.
                     db.execSQL(
                         """
-                        INSERT INTO `categories_new` (id, name, kind, parent_id, sort_order)
+                        INSERT INTO `categories` (id, name, kind, parent_id, sort_order)
                         SELECT id, name,
                                CASE WHEN is_income = 1 THEN 'INCOME' ELSE 'EXPENSE' END,
                                NULL, sort_order
-                        FROM `categories`
+                        FROM `categories_v3`
                         """.trimIndent(),
                     )
 
-                    // 각 기존 대분류 아래 "기본" 소분류 자동 생성하기 위해 임시 매핑 테이블 사용.
+                    // 각 대분류 아래 "기본" 소분류를 만들고 parent_id를 거래/반복규칙 재연결에 사용한다.
                     db.execSQL(
                         """
-                        CREATE TEMP TABLE IF NOT EXISTS `_cat_remap` (
-                          old_id INTEGER PRIMARY KEY NOT NULL,
-                          new_leaf_id INTEGER NOT NULL
-                        )
+                        INSERT INTO `categories` (name, kind, parent_id, sort_order)
+                        SELECT '기본', CASE WHEN is_income = 1 THEN 'INCOME' ELSE 'EXPENSE' END, id, 0
+                        FROM `categories_v3`
+                        ORDER BY id
                         """.trimIndent(),
                     )
-                    // 커서를 연 채로 INSERT하면 새 자식 행까지 반복되어 버그가 난다.
-                    // 먼저 parent 후보를 모두 수집한 후 INSERT.
-                    val parentCandidates = mutableListOf<Pair<Long, String>>()
-                    db.query("SELECT id, kind FROM `categories_new` ORDER BY id ASC").use { c ->
-                        while (c.moveToNext()) {
-                            parentCandidates.add(c.getLong(0) to c.getString(1))
-                        }
-                    }
-                    for ((parentId, kind) in parentCandidates) {
-                        db.execSQL(
-                            "INSERT INTO `categories_new` (name, kind, parent_id, sort_order) " +
-                                "VALUES ('기본', ?, ?, 0)",
-                            arrayOf<Any>(kind, parentId),
-                        )
-                        db.query("SELECT last_insert_rowid()").use { rc ->
-                            rc.moveToFirst()
-                            val newLeafId = rc.getLong(0)
-                            db.execSQL(
-                                "INSERT INTO `_cat_remap` (old_id, new_leaf_id) VALUES (?, ?)",
-                                arrayOf<Any>(parentId, newLeafId),
-                            )
-                        }
-                    }
 
                     // ── transactions 재생성 (is_income → kind, category_id를 leaf로 remap) ──
                     db.execSQL(
                         """
-                        CREATE TABLE IF NOT EXISTS `transactions_new` (
+                        CREATE TABLE IF NOT EXISTS `transactions` (
                           `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
                           `occurred_epoch_day` INTEGER NOT NULL,
                           `amount_minor` INTEGER NOT NULL,
                           `kind` TEXT NOT NULL,
                           `category_id` INTEGER NOT NULL,
                           `memo` TEXT NOT NULL,
-                          FOREIGN KEY(`category_id`) REFERENCES `categories_new`(`id`)
+                          FOREIGN KEY(`category_id`) REFERENCES `categories`(`id`)
                             ON UPDATE NO ACTION ON DELETE RESTRICT
                         )
                         """.trimIndent(),
                     )
                     db.execSQL(
                         """
-                        INSERT INTO `transactions_new` (id, occurred_epoch_day, amount_minor, kind, category_id, memo)
+                        INSERT INTO `transactions` (id, occurred_epoch_day, amount_minor, kind, category_id, memo)
                         SELECT t.id,
                                t.occurred_epoch_day,
                                t.amount_minor,
                                CASE WHEN t.is_income = 1 THEN 'INCOME' ELSE 'EXPENSE' END,
-                               r.new_leaf_id,
+                               c.id,
                                t.memo
-                        FROM `transactions` t
-                        JOIN `_cat_remap` r ON r.old_id = t.category_id
+                        FROM `transactions_v3` t
+                        JOIN `categories` c ON c.parent_id = t.category_id
                         """.trimIndent(),
                     )
 
                     // ── recurring_rules 재생성 ──
                     db.execSQL(
                         """
-                        CREATE TABLE IF NOT EXISTS `recurring_rules_new` (
+                        CREATE TABLE IF NOT EXISTS `recurring_rules` (
                           `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
                           `name` TEXT NOT NULL,
                           `day_of_month` INTEGER NOT NULL,
@@ -225,31 +208,26 @@ abstract class AppDatabase : RoomDatabase() {
                           `memo` TEXT NOT NULL,
                           `enabled` INTEGER NOT NULL,
                           `last_applied_year_month` TEXT,
-                          FOREIGN KEY(`category_id`) REFERENCES `categories_new`(`id`)
+                          FOREIGN KEY(`category_id`) REFERENCES `categories`(`id`)
                             ON UPDATE NO ACTION ON DELETE RESTRICT
                         )
                         """.trimIndent(),
                     )
                     db.execSQL(
                         """
-                        INSERT INTO `recurring_rules_new`
+                        INSERT INTO `recurring_rules`
                           (id, name, day_of_month, amount_minor, kind, category_id, memo, enabled, last_applied_year_month)
                         SELECT rr.id, rr.name, rr.day_of_month, rr.amount_minor,
                                CASE WHEN rr.is_income = 1 THEN 'INCOME' ELSE 'EXPENSE' END,
-                               r.new_leaf_id,
-                               rr.memo, rr.enabled, rr.last_applied_year_month
-                        FROM `recurring_rules` rr
-                        JOIN `_cat_remap` r ON r.old_id = rr.category_id
+                               c.id, rr.memo, rr.enabled, rr.last_applied_year_month
+                        FROM `recurring_rules_v3` rr
+                        JOIN `categories` c ON c.parent_id = rr.category_id
                         """.trimIndent(),
                     )
 
-                    // ── 기존 테이블 drop, new를 정식 이름으로 rename ──
-                    db.execSQL("DROP TABLE `transactions`")
-                    db.execSQL("DROP TABLE `recurring_rules`")
-                    db.execSQL("DROP TABLE `categories`")
-                    db.execSQL("ALTER TABLE `categories_new` RENAME TO `categories`")
-                    db.execSQL("ALTER TABLE `transactions_new` RENAME TO `transactions`")
-                    db.execSQL("ALTER TABLE `recurring_rules_new` RENAME TO `recurring_rules`")
+                    db.execSQL("DROP TABLE `transactions_v3`")
+                    db.execSQL("DROP TABLE `recurring_rules_v3`")
+                    db.execSQL("DROP TABLE `categories_v3`")
 
                     // ── 인덱스 재생성 ──
                     db.execSQL(
@@ -276,8 +254,6 @@ abstract class AppDatabase : RoomDatabase() {
                         "CREATE INDEX IF NOT EXISTS `index_recurring_rules_category_id` " +
                             "ON `recurring_rules` (`category_id`)",
                     )
-
-                    db.execSQL("DROP TABLE IF EXISTS `_cat_remap`")
 
                     // ── archived_periods에 total_savings_minor 추가 ──
                     db.execSQL(

@@ -14,7 +14,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-data class AutoEntryHealthStatus(val health: AutoEntryHealth, val lastFinanceNotificationAt: Long?)
+data class AutoEntryHealthStatus(
+    val health: AutoEntryHealth,
+    val lastFinanceNotificationAt: Long?,
+    val hasNotificationConsent: Boolean,
+)
 
 /** 화면·워커가 같은 방식으로 자동 기록 상태를 읽는다. */
 object AutoEntryHealthMonitor {
@@ -32,7 +36,8 @@ object AutoEntryHealthMonitor {
     suspend fun check(context: Context, now: Long = System.currentTimeMillis()): AutoEntryHealthStatus {
         val container = (context.applicationContext as BudgetApplication).container
         val prefs = container.userPreferencesRepository
-        val access = accessEnabled(context)
+        val hasConsent = prefs.hasNotificationConsent()
+        val access = hasConsent && accessEnabled(context)
         var p = prefs.autoEntryHealthPrefs()
         if (access && p.setupAt == null) {
             prefs.markAutoSetupIfAbsent(now)
@@ -42,16 +47,16 @@ object AutoEntryHealthMonitor {
             requestRebind(context)
             delay(REBIND_WAIT_MS)
         }
-        val last = container.autoEntryRepository.lastFinanceNotificationAt()
-        val health = AutoEntryHealth.evaluate(
-            access, NotificationCaptureService.connected, last, p.setupAt, p.quietDismissedAt, now,
+        val last = if (hasConsent) container.autoEntryRepository.lastFinanceNotificationAt() else null
+        val health = if (!hasConsent) AutoEntryHealth.OK else AutoEntryHealth.evaluate(
+            access && accessEnabled(context), NotificationCaptureService.connected, last, p.setupAt, p.quietDismissedAt, now,
         )
         if (!health.isFailure) {
             // 고쳐졌으면 "멈춘 것 같아요" 알림을 거두고 다음 고장 때 다시 알릴 수 있게 한다.
             NotificationManagerCompat.from(context).cancel(NUDGE_NOTIFICATION_ID)
             if (p.nudgedThisEpisode) prefs.endHealthEpisode()
         }
-        return AutoEntryHealthStatus(health, last).also { _status.value = it }
+        return AutoEntryHealthStatus(health, last, hasConsent).also { _status.value = it }
     }
 
     /** 사용자가 배너를 닫았을 때 다시 읽기 전까지 바로 숨긴다. */

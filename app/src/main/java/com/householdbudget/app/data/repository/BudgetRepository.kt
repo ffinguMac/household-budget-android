@@ -237,13 +237,19 @@ class BudgetRepository(
         transactionDao.countBetween(period.startEpochDay, period.endEpochDay)
 
     /** 지난 기록 한 달(기간)의 거래·자동 기록 항목과 그 지난 기록을 지운다. 되돌릴 수 없다. 학습한 규칙과 설정은 남긴다. */
-    suspend fun deleteArchivedPeriod(period: ArchivedPeriodEntity) {
+    suspend fun deleteArchivedPeriod(period: ArchivedPeriodEntity): ArchiveDeleteResult =
         database.withTransaction {
+            val dom = userPreferencesRepository.getPaydayDomSnapshot()
+            val current = periodResolver.periodContaining(todayProvider(), dom)
+            if (period.startEpochDay < current.endExclusive.toEpochDay() &&
+                current.startInclusive.toEpochDay() < period.endEpochDay
+            ) return@withTransaction ArchiveDeleteResult.OVERLAPS_CURRENT_PERIOD
+
             transactionDao.deleteBetween(period.startEpochDay, period.endEpochDay)
             database.autoEntryDao().deleteBetween(period.startEpochDay, period.endEpochDay)
             archivedPeriodDao.deleteById(period.id)
+            ArchiveDeleteResult.DELETED
         }
-    }
 
     // ── 비상금: 예산·통계·거래와 따로 둔다. 잔액이 음수가 되는 쓰기는 트랜잭션 안에서 막는다. ──
 
@@ -377,6 +383,8 @@ class BudgetRepository(
         private const val ARCHIVE_MAX_STEPS = 48
     }
 }
+
+enum class ArchiveDeleteResult { DELETED, OVERLAPS_CURRENT_PERIOD }
 
 data class HomeSummary(
     val period: BudgetPeriod,

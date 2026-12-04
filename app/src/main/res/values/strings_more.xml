@@ -21,7 +21,7 @@
     <string name="settings_theme_light">라이트 블루</string>
     <string name="settings_theme_dark">다크 블루</string>
     <string name="settings_group_data">데이터</string>
-    <string name="settings_group_security">보안</string>
+    <string name="settings_group_privacy">개인정보</string>
     <string name="settings_payday_sheet_title">월급 받는 날</string>
     <string name="settings_payday_title_v2">월급 받는 날</string>
     <string name="settings_payday_subtitle_v2">매월 %1$d일 · 다음 월급일 %2$s</string>
@@ -39,8 +39,9 @@
     <string name="settings_export_subtitle">이번 달 내역을 파일로 공유해요</string>
     <string name="settings_export_running">파일을 만들고 있어요…</string>
     <string name="settings_export_error">내보내기에 실패했어요. 다시 시도해 주세요.</string>
-    <string name="settings_lock_title">화면 잠금</string>
-    <string name="settings_lock_subtitle">생체 인증으로 열기</string>
+    <string name="settings_hide_amounts_title">금액 가리기</string>
+    <string name="settings_hide_amounts_subtitle">조회 화면의 금액을 가려요. 입력·수정할 때는 표시돼요.</string>
+    <string name="feed_show_amounts">금액 보기</string>
 
     <!-- 예산 설정 화면 -->
     <string name="budget_settings_title">예산 설정</string>
@@ -68,6 +69,7 @@
     <string name="archive_delete_confirm_title">%s 기록을 지울까요?</string>
     <string name="archive_delete_confirm_body">%1$s 기간의 거래 %2$d건이 함께 지워져요. 되돌릴 수 없어요. 자동 분류 규칙과 설정은 그대로 남아요.</string>
     <string name="archive_delete_confirm_ok">지우기</string>
+    <string name="archive_delete_overlaps_current_period">현재 회계월과 겹치는 기록은 지울 수 없어요. 이 기록을 지우면 현재 회계월의 거래도 함께 지워져요.</string>
     <string name="archive_month_label">%d월</string>
     <string name="archive_month_label_with_year">%1$d년 %2$d월</string>
     <string name="archive_card_period">%1$s · %2$s</string>

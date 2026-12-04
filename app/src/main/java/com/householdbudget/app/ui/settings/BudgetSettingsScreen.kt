@@ -66,7 +66,7 @@ import com.householdbudget.app.ui.components.pushedBottomPadding
 import com.householdbudget.app.ui.theme.Space
 import com.householdbudget.app.ui.theme.categoryStyleOf
 import com.householdbudget.app.ui.util.GroupedDigitsTransformation
-import com.householdbudget.app.ui.util.formatWon
+import com.householdbudget.app.ui.util.displayWon
 import com.householdbudget.app.ui.util.stripDigits
 import kotlinx.coroutines.launch
 
@@ -171,7 +171,7 @@ fun BudgetSettingsScreen(
                                 )
                                 if (monthly != null) {
                                     FitText(
-                                        text = monthly.formatWon(),
+                                        text = monthly.displayWon(),
                                         style = MaterialTheme.typography.displaySmall,
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
@@ -216,12 +216,12 @@ fun BudgetSettingsScreen(
                             Spacer(Modifier.height(Space.sm))
                             FitText(
                                 text = if (assigned > monthly) {
-                                    stringResource(R.string.budget_settings_over, (assigned - monthly).formatWon())
+                                    stringResource(R.string.budget_settings_over, (assigned - monthly).displayWon())
                                 } else {
                                     stringResource(
                                         R.string.budget_settings_assigned,
-                                        assigned.formatWon(),
-                                        (monthly - assigned).formatWon(),
+                                        assigned.displayWon(),
+                                        (monthly - assigned).displayWon(),
                                     )
                                 },
                                 style = MaterialTheme.typography.bodySmall,
@@ -323,7 +323,7 @@ fun BudgetSettingsScreen(
                                                     if (spent == 0L) {
                                                         stringResource(R.string.budget_settings_spent_none)
                                                     } else {
-                                                        stringResource(R.string.budget_settings_spent, spent.formatWon())
+                                                        stringResource(R.string.budget_settings_spent, spent.displayWon())
                                                     },
                                                 )
                                                 if (budget != null && spent > budget) {
@@ -331,7 +331,7 @@ fun BudgetSettingsScreen(
                                                         append(
                                                             stringResource(
                                                                 R.string.budget_settings_spent_over,
-                                                                (spent - budget).formatWon(),
+                                                                (spent - budget).displayWon(),
                                                             ),
                                                         )
                                                     }
@@ -343,7 +343,7 @@ fun BudgetSettingsScreen(
                                     }
                                     if (budget != null) {
                                         Text(
-                                            text = budget.formatWon(),
+                                            text = budget.displayWon(),
                                             style = MaterialTheme.typography.titleMedium,
                                             color = MaterialTheme.colorScheme.onSurface,
                                         )

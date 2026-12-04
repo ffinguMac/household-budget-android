@@ -19,7 +19,7 @@ import androidx.compose.ui.unit.dp
 import com.householdbudget.app.R
 import com.householdbudget.app.ui.feed.budgetStatus
 import com.householdbudget.app.ui.theme.Space
-import com.householdbudget.app.ui.util.formatWon
+import com.householdbudget.app.ui.util.displayWon
 import kotlin.math.roundToInt
 
 /**
@@ -63,7 +63,7 @@ fun BudgetProgressBar(
             horizontalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
             FitText(
-                text = stringResource(R.string.budget_bar_spent, spentMinor.formatWon()),
+                text = stringResource(R.string.budget_bar_spent, spentMinor.displayWon()),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
@@ -72,9 +72,9 @@ fun BudgetProgressBar(
             FitText(
                 text =
                     if (over) {
-                        stringResource(R.string.budget_bar_over, budgetMinor.formatWon())
+                        stringResource(R.string.budget_bar_over, budgetMinor.displayWon())
                     } else {
-                        stringResource(R.string.budget_bar_left, budgetMinor.formatWon(), leftPercent)
+                        stringResource(R.string.budget_bar_left, budgetMinor.displayWon(), leftPercent)
                     },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

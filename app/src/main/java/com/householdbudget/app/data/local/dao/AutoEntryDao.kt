@@ -49,12 +49,21 @@ interface AutoEntryDao {
     )
     suspend fun countCrossApp(direction: String, amountMinor: Long, epochDay: Long, excludePackage: String, fromMs: Long, toMs: Long): Int
 
-    /** 같은 금액으로 온 항목(앱·상태 무관). 내 계좌끼리 옮긴 돈 판별용. */
     @Query(
-        "SELECT * FROM auto_entries WHERE amount_minor = :amountMinor " +
-            "AND posted_at_ms BETWEEN :fromMs AND :toMs ORDER BY posted_at_ms",
+        "SELECT EXISTS(SELECT 1 FROM auto_entries WHERE amount_minor = :amountMinor " +
+            "AND direction = :direction AND package_name != :excludePackage AND reason = 'CHARGE' " +
+            "AND posted_at_ms BETWEEN :fromMs AND :toMs)",
     )
-    suspend fun listSameAmount(amountMinor: Long, fromMs: Long, toMs: Long): List<AutoEntryEntity>
+    suspend fun hasChargeEcho(amountMinor: Long, direction: String, excludePackage: String, fromMs: Long, toMs: Long): Boolean
+
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM auto_entries WHERE amount_minor = :amountMinor " +
+            "AND direction = :oppositeDirection AND package_name != :excludePackage " +
+            "AND status IN ('REGISTERED', 'PENDING') " +
+            "AND (reason IS NULL OR reason NOT IN ('RESTORED', 'DUP_CROSS_APP', 'CHARGE')) " +
+            "AND posted_at_ms BETWEEN :fromMs AND :toMs)",
+    )
+    suspend fun hasTransferCandidate(amountMinor: Long, oppositeDirection: String, excludePackage: String, fromMs: Long, toMs: Long): Boolean
 
     /** 같은 알림(앱·키)으로 앞서 온 알림의 "제목\n본문"(파서와 같은 길이로 자름). 상태와 상관없이 찾는다. */
     @Query(

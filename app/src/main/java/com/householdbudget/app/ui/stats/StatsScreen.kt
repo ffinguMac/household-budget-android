@@ -57,10 +57,13 @@ import com.householdbudget.app.ui.components.ScreenHorizontalPadding
 import com.householdbudget.app.ui.components.TransactionRow
 import com.householdbudget.app.ui.theme.Space
 import com.householdbudget.app.ui.theme.categoryStyleOf
+import com.householdbudget.app.ui.util.LocalAmountsHidden
+import com.householdbudget.app.ui.util.displayWon
 import com.householdbudget.app.ui.util.formatRangeShort
 import com.householdbudget.app.ui.util.formatShortDayLabel
 import com.householdbudget.app.ui.util.formatWon
 import com.householdbudget.app.ui.util.paydayCountdownLabel
+import com.householdbudget.app.ui.util.viewedAmount
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
@@ -201,6 +204,7 @@ internal data class ParentSpend(
 
 private data class PeriodStats(
     val period: BudgetPeriod,
+    val hasTransactions: Boolean,
     val incomeMinor: Long,
     val expenseMinor: Long,
     val savingsMinor: Long,
@@ -263,6 +267,7 @@ private fun computePeriodStats(data: StatsPeriodData): PeriodStats {
 
     return PeriodStats(
         period = data.period,
+        hasTransactions = current.isNotEmpty(),
         incomeMinor = incomeMinor,
         expenseMinor = expenseMinor,
         savingsMinor = savingsMinor,
@@ -450,8 +455,9 @@ private fun SummaryCard(
                     )
                 }
             }
+            val spent = stats.expenseMinor.displayWon()
             FitText(
-                text = stats.expenseMinor.formatWon(),
+                text = spent,
                 style = MaterialTheme.typography.displaySmall,
                 color = MaterialTheme.colorScheme.onSurface,
             )
@@ -461,13 +467,13 @@ private fun SummaryCard(
                 FitText(
                     text =
                         if (over) {
-                            stringResource(R.string.stats_summary_budget_over, budgetMinor.formatWon(), (-status.remainingMinor).formatWon())
+                            stringResource(R.string.stats_summary_budget_over, budgetMinor.displayWon(), (-status.remainingMinor).displayWon())
                         } else {
                             stringResource(
                                 R.string.stats_summary_budget,
-                                budgetMinor.formatWon(),
+                                budgetMinor.displayWon(),
                                 (status.usedFraction * 100).roundToInt(),
-                                status.remainingMinor.formatWon(),
+                                status.remainingMinor.displayWon(),
                             )
                         },
                     style = MaterialTheme.typography.bodySmall,
@@ -479,30 +485,31 @@ private fun SummaryCard(
                     height = 8.dp,
                 )
             }
-            val leftMinor = stats.incomeMinor - stats.expenseMinor - stats.savingsMinor
+            val savings = stats.savingsMinor.displayWon()
+            val left = (stats.incomeMinor - stats.expenseMinor - stats.savingsMinor).displayWon()
             // 한 칸이 넘치면 세 칸을 같은 크기로 줄인다.
-            val rowScale = rememberFitScale(stats.expenseMinor, stats.savingsMinor, leftMinor)
+            val rowScale = rememberFitScale(spent, savings, left)
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = Space.sm),
                 horizontalArrangement = Arrangement.spacedBy(Space.sm),
             ) {
                 StatColumn(
                     label = stringResource(R.string.stats_col_spent),
-                    value = stats.expenseMinor.formatWon(),
+                    value = spent,
                     dotColor = kindDotColor(CategoryKind.EXPENSE),
                     modifier = Modifier.weight(1f),
                     scale = rowScale,
                 )
                 StatColumn(
                     label = stringResource(R.string.stats_col_savings),
-                    value = stats.savingsMinor.formatWon(),
+                    value = savings,
                     dotColor = kindDotColor(CategoryKind.SAVINGS),
                     modifier = Modifier.weight(1f),
                     scale = rowScale,
                 )
                 StatColumn(
                     label = stringResource(R.string.stats_col_left),
-                    value = leftMinor.formatWon(),
+                    value = left,
                     dotColor = null,
                     modifier = Modifier.weight(1f),
                     scale = rowScale,
@@ -578,7 +585,7 @@ private fun WeeklySpendCard(
                     ) {
                         if (week.expenseMinor > 0) {
                             Text(
-                                text = compactAmountLabel(week.expenseMinor),
+                                text = week.expenseMinor.displayCompactWon(),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -647,7 +654,7 @@ private fun CategoryCard(
                 ModeToggle(mode = mode, onModeChange = onModeChange)
             }
             if (mode == MODE_MAP) {
-                if (mapRows.isEmpty()) {
+                if (!stats.hasTransactions) {
                     EmptyState(
                         icon = Icons.Outlined.PieChart,
                         title = stringResource(R.string.stats_map_empty_title),
@@ -659,11 +666,19 @@ private fun CategoryCard(
                         month = month,
                         summary = MapSummary(stats.incomeMinor, stats.expenseMinor, stats.savingsMinor),
                     )
-                    MoneyMap(
-                        rows = mapRows,
-                        onTileClick = onParentClick,
-                        modifier = Modifier.fillMaxWidth().height(230.dp),
-                    )
+                    if (mapRows.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.stats_category_empty),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        MoneyMap(
+                            rows = mapRows,
+                            onTileClick = onParentClick,
+                            modifier = Modifier.fillMaxWidth().height(230.dp),
+                        )
+                    }
                 }
             } else {
                 if (parents.isEmpty()) {
@@ -703,13 +718,13 @@ private fun CategoryBudgetRow(
             over ->
                 stringResource(
                     R.string.stats_cat_over,
-                    budgetMinor!!.formatWon(),
-                    (parent.currentMinor - budgetMinor).formatWon(),
+                    budgetMinor!!.displayWon(),
+                    (parent.currentMinor - budgetMinor).displayWon(),
                 )
             else ->
                 stringResource(
                     R.string.stats_cat_pct,
-                    budgetMinor!!.formatWon(),
+                    budgetMinor!!.displayWon(),
                     (parent.currentMinor * 100.0 / budgetMinor).roundToInt(),
                 )
         }
@@ -741,7 +756,7 @@ private fun CategoryBudgetRow(
                     modifier = Modifier.weight(1f),
                 )
                 FitText(
-                    text = parent.currentMinor.formatWon(),
+                    text = parent.currentMinor.displayWon(),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -798,12 +813,13 @@ private fun TransactionsSheet(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 val delta = data.deltaPercent
+                val total = viewedAmount(LocalAmountsHidden.current) { data.rows.sumOf { it.amountMinor }.formatWon() }
                 Text(
                     text =
                         stringResource(
                             R.string.stats_sheet_total,
                             data.rows.size,
-                            data.rows.sumOf { it.amountMinor }.formatWon(),
+                            total,
                         ) +
                             when {
                                 delta == null -> ""

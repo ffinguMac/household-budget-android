@@ -27,10 +27,11 @@
     <string name="disclosure_what">은행·카드·간편결제 앱 알림의 금액, 가맹점, 시간을 읽어요.</string>
     <string name="disclosure_which">미리 정해 둔 금융 앱 알림만 읽어요. 다른 앱 알림은 읽지 않아요.</string>
     <string name="disclosure_why">지출·수입을 자동으로 적기 위해서예요.</string>
-    <string name="disclosure_where">모두 이 폰 안에만 저장돼요. 이 앱은 인터넷을 쓰지 않아 밖으로 보내지 않아요.</string>
-    <string name="disclosure_control">설정에서 언제든 끌 수 있어요.</string>
+    <string name="disclosure_where">이 앱은 기기에서만 처리하고 서버로 보내지 않아요. 남아 있는 금융 알림 원문과 가계부 기록은 Android의 암호화된 백업이나 기기 간 전송에 포함될 수 있어요.</string>
+    <string name="disclosure_control">이 기기에서 동의하고 Android 알림 접근을 허용해야 읽기 시작해요. 알림 접근은 기기 설정에서 언제든 끌 수 있어요.</string>
     <string name="disclosure_policy">개인정보처리방침 보기: %1$s</string>
     <string name="disclosure_policy_url" translatable="false">https://ffingumac.github.io/household-budget-android/privacy/</string>
     <string name="disclosure_agree">동의하고 켜기</string>
     <string name="disclosure_later">나중에</string>
+    <string name="disclosure_save_failed">동의를 저장하지 못했어요. 다시 시도해 주세요.</string>
 </resources>
