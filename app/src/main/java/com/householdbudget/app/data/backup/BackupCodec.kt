@@ -98,6 +98,13 @@ object BackupCodec {
             })
             .toString()
 
+    internal fun encodeCapped(text: String): ByteArray =
+        text.toByteArray(Charsets.UTF_8).also { checkByteSize(it.size) }
+
+    private fun checkByteSize(size: Int) {
+        if (size > MAX_BYTES) throw BackupFormatException(BackupError.TOO_LARGE, "over $MAX_BYTES bytes")
+    }
+
     /** 크기 제한을 넘으면 끝까지 읽지 않고 멈춘다. */
     fun readCapped(input: InputStream): String {
         val out = java.io.ByteArrayOutputStream()
@@ -105,8 +112,8 @@ object BackupCodec {
         while (true) {
             val n = input.read(buf)
             if (n < 0) break
+            checkByteSize(out.size() + n)
             out.write(buf, 0, n)
-            if (out.size() > MAX_BYTES) throw BackupFormatException(BackupError.TOO_LARGE, "over $MAX_BYTES bytes")
         }
         return out.toString(Charsets.UTF_8.name())
     }

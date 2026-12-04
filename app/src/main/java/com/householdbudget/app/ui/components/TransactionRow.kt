@@ -24,7 +24,7 @@ import com.householdbudget.app.domain.CategoryKind
 import com.householdbudget.app.ui.theme.Space
 import com.householdbudget.app.ui.theme.categoryStyleOf
 import com.householdbudget.app.ui.theme.kindAccent
-import com.householdbudget.app.ui.util.formatSignedWon
+import com.householdbudget.app.ui.util.displaySignedWon
 
 /**
  * 거래 한 줄. 아바타(대분류 이모지) + 제목(가맹점·메모)/보조줄(카테고리) + 금액.
@@ -99,7 +99,7 @@ fun TransactionRow(
             }
         }
         Text(
-            text = amountMinor.formatSignedWon(kind),
+            text = amountMinor.displaySignedWon(kind),
             style = MaterialTheme.typography.titleMedium,
             color = kindAccent(kind),
         )

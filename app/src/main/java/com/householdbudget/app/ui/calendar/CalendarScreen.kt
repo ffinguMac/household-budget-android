@@ -66,7 +66,7 @@ import com.householdbudget.app.ui.components.TransactionRow
 import com.householdbudget.app.ui.components.cardBorder
 import com.householdbudget.app.ui.theme.Space
 import com.householdbudget.app.ui.util.formatRangeShort
-import com.householdbudget.app.ui.util.formatWon
+import com.householdbudget.app.ui.util.displayWon
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -204,8 +204,8 @@ private fun CalendarTopBar(
 private fun SummaryLine(expenseMinor: Long, incomeMinor: Long, savingsMinor: Long) {
     val emphasis = MaterialTheme.typography.labelLarge.toSpanStyle()
         .merge(SpanStyle(color = MaterialTheme.colorScheme.onSurface))
-    val expense = stringResource(R.string.cal_summary_expense, expenseMinor.formatWon())
-    val rest = stringResource(R.string.cal_summary_rest, incomeMinor.formatWon(), savingsMinor.formatWon())
+    val expense = stringResource(R.string.cal_summary_expense, expenseMinor.displayWon())
+    val rest = stringResource(R.string.cal_summary_rest, incomeMinor.displayWon(), savingsMinor.displayWon())
     // 금액이 커져도 두 줄로 넘어가지 않게 한 줄 안에서 글자를 줄인다.
     FitText(
         text = buildAnnotatedString {
@@ -297,8 +297,8 @@ private fun CalendarCell(
     }
     val description = listOfNotNull(
         stringResource(R.string.cal_cell_day, date.dayOfMonth),
-        if (income > 0) stringResource(R.string.cal_cell_income, income.formatWon()) else null,
-        if (expense > 0) stringResource(R.string.cal_cell_expense, expense.formatWon()) else null,
+        if (income > 0) stringResource(R.string.cal_cell_income, income.displayWon()) else null,
+        if (expense > 0) stringResource(R.string.cal_cell_expense, expense.displayWon()) else null,
     ).joinToString(", ")
     Column(
         modifier = modifier
@@ -378,7 +378,7 @@ private fun DayDetailSection(
                     text = if (expenses.isEmpty()) {
                         stringResource(R.string.cal_tx_count, txs.size)
                     } else {
-                        stringResource(R.string.cal_day_summary, expenses.size, expenses.sumOf { it.amountMinor }.formatWon())
+                        stringResource(R.string.cal_day_summary, expenses.size, expenses.sumOf { it.amountMinor }.displayWon())
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -12,11 +12,12 @@ interface NotificationLogDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(e: NotificationLogEntity): Long
 
+    // Null means no match; a same-key match takes precedence over any distinct key.
     @Query(
-        "SELECT COUNT(*) FROM notification_log WHERE package_name = :pkg AND content_hash = :hash " +
-            "AND post_time_ms BETWEEN :fromMs AND :toMs",
+        "SELECT MAX(CASE WHEN notification_key = :key THEN 1 ELSE 0 END) FROM notification_log " +
+            "WHERE package_name = :pkg AND content_hash = :hash AND post_time_ms BETWEEN :fromMs AND :toMs",
     )
-    suspend fun countSimilar(pkg: String, hash: String, fromMs: Long, toMs: Long): Int
+    suspend fun hasSameKeyForContent(pkg: String, key: String, hash: String, fromMs: Long, toMs: Long): Boolean?
 
     @Query("UPDATE notification_log SET title = :title, body = :body WHERE id = :id")
     suspend fun setText(id: Long, title: String, body: String)

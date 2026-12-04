@@ -13,6 +13,13 @@ object NotificationParsers {
         Regex("""(?:((?<!세)입금|(?<!입)출금|지급|PAY|RCV|W/D:|Dep\.:)\s*)?([+-]?)(\d{1,3}(?:,\d{3})+|\d+)(\s*(?:원|WON))?""")
     private val IN_AMOUNT_KEYWORDS = setOf("입금", "RCV", "Dep.:")
     private val KBANK_DEPOSIT_TITLE = Regex("""^입금\s+([\d,]+)원$""")
+    private val GROUP_ACCOUNT = Regex("""모임[\p{Zs}\t]*(?:통장|계좌)""")
+    private val ACCOUNT_SOURCE = Regex("""(?:에서|으로부터|로부터|부터)""")
+    private const val REWARD_LABEL = """(?:이자|캐시백)(?=[가은는를도]?(?![가-힣])|지급|입금|적립)"""
+    private val ACCOUNT_REWARD = Regex(REWARD_LABEL)
+    private val REWARD_AT_SOURCE = Regex("""에서[\p{Zs}\t]*(?:예금[\p{Zs}\t]*)?$REWARD_LABEL""")
+    private val SENDER_FIELD = Regex("""[\p{Zs}\t]*(?:입금자(?:명)?|송금인|보낸[\p{Zs}\t]*(?:분|사람|계좌))[\p{Zs}\t]*[:：]""")
+    private val FIELD_DELIMITERS = charArrayOf('\n', '|', '⎸', '║')
     private val AMOUNT_GUARDS = listOf("잔액", "누적", "한도", "잔여", "BAL", "Bal")
     private val REFUND_WORDS = listOf("취소", "환불")
     // 캐시백은 카드 승인 문구에도 붙어서 방향 키워드로 쓰지 않는다. 실제 캐시백 입금은 "입금"으로 잡힌다.
@@ -65,19 +72,23 @@ object NotificationParsers {
     const val TITLE_CAP = 200
     const val BODY_CAP = 2000
 
-    /** body = bigText가 비어 있지 않으면 bigText, 아니면 text. 금액을 못 찾으면 null. */
+    /** body = bigText가 비어 있지 않으면 bigText, 아니면 text. 모임통장 수입이나 금액 없는 알림은 null. */
     fun parse(packageName: String, rawTitle: String, rawBody: String): ParsedNotification? {
         val title = rawTitle.take(TITLE_CAP)
         val body = rawBody.take(BODY_CAP)
-        if (packageName == KBANK_PACKAGE) parseKbankDeposit(title, body)?.let { return it }
+        if (packageName == KBANK_PACKAGE) {
+            val separator = body.indexOf('|')
+            if (separator >= 0) {
+                val digits = KBANK_DEPOSIT_TITLE.matchEntire(title)?.groupValues?.get(1)
+                val amount = digits?.replace(",", "")?.toLongOrNull()
+                if (amount != null) {
+                    // 케이뱅크 입금 본문은 '입금자 | 입금 계좌' 순서다.
+                    if (hasGroupAccount(body, startIndex = separator + 1)) return null
+                    return ParsedNotification(amount, Direction.IN, body.substring(0, separator).trim())
+                }
+            }
+        }
         return parseGeneric(title, body)
-    }
-
-    private fun parseKbankDeposit(title: String, body: String): ParsedNotification? {
-        val digits = KBANK_DEPOSIT_TITLE.find(title)?.groupValues?.get(1) ?: return null
-        if ('|' !in body) return null
-        val amount = digits.replace(",", "").toLongOrNull() ?: return null
-        return ParsedNotification(amount, Direction.IN, body.split('|').first().trim())
     }
 
     private fun parseGeneric(title: String, body: String): ParsedNotification? {
@@ -85,16 +96,28 @@ object NotificationParsers {
         if ("(광고)" in full || "수신거부" in full) return null
         // 해외 승인(달러 등, 원 없음)은 금액 후보가 없어 여기서 null → 기록만 남는다.
         val (amount, amountDirection) = findAmount(full) ?: return null
-        val titleIsJustAppName = !AMOUNT.containsMatchIn(title) && directionOf(title) == Direction.UNKNOWN
-        val merchant = extractName(if (titleIsJustAppName) body else full)
         val keywordDirection = directionOf(full)
         val direction =
             if (keywordDirection == Direction.REFUND || amountDirection == Direction.UNKNOWN ||
                 NOT_A_TRANSACTION.containsMatchIn(full)
             ) keywordDirection
             else amountDirection
+        // "이자 지급 N원"은 금액만 보면 지출이다. 실제 출금·결제 문구가 없는 공동 계좌 이자·캐시백도 제외한다.
+        val reward = keywordDirection != Direction.OUT && direction != Direction.REFUND && ACCOUNT_REWARD.containsMatchIn(full)
+        if ((direction == Direction.IN || reward) && hasGroupAccount(full, reward = reward)) return null
+        val titleIsJustAppName = !AMOUNT.containsMatchIn(title) && directionOf(title) == Direction.UNKNOWN
+        val merchant = extractName(if (titleIsJustAppName) body else full)
         return ParsedNotification(amount, direction, merchant)
     }
+
+    private fun hasGroupAccount(text: String, reward: Boolean = false, startIndex: Int = 0): Boolean =
+        GROUP_ACCOUNT.findAll(text, startIndex).any { match ->
+            val fieldStart = maxOf(startIndex, text.lastIndexOfAny(FIELD_DELIMITERS, match.range.first - 1) + 1)
+            if (SENDER_FIELD.matchAt(text, fieldStart) != null) return@any false
+            val end = match.range.last + 1
+            // '모임통장에서 내 계좌로'는 개인 입금, '모임통장에서 이자 지급'은 모임통장 수입이다.
+            ACCOUNT_SOURCE.matchAt(text, end) == null || (reward && REWARD_AT_SOURCE.matchAt(text, end) != null)
+        }
 
     /** 금액과, 금액에 붙은 키워드·부호가 알려 주는 방향(없으면 UNKNOWN). */
     private fun findAmount(text: String): Pair<Long, Direction>? =

@@ -21,7 +21,7 @@ import com.householdbudget.app.R
 import com.householdbudget.app.domain.CategoryKind
 import com.householdbudget.app.ui.theme.Space
 import com.householdbudget.app.ui.theme.kindDotColor
-import com.householdbudget.app.ui.util.formatWon
+import com.householdbudget.app.ui.util.displayWon
 
 /** 컨테이너 없는 통계 한 칸: 위 `bodySmall` 라벨(점 8dp), 아래 `titleMedium` 값. */
 @Composable
@@ -71,21 +71,21 @@ fun KindSummaryRow(
     ) {
         StatColumn(
             label = stringResource(R.string.summary_income),
-            value = incomeMinor.formatWon(),
+            value = incomeMinor.displayWon(),
             dotColor = kindDotColor(CategoryKind.INCOME),
             modifier = Modifier.weight(1f),
             scale = scale,
         )
         StatColumn(
             label = stringResource(R.string.summary_expense),
-            value = expenseMinor.formatWon(),
+            value = expenseMinor.displayWon(),
             dotColor = kindDotColor(CategoryKind.EXPENSE),
             modifier = Modifier.weight(1f),
             scale = scale,
         )
         StatColumn(
             label = stringResource(R.string.summary_savings),
-            value = savingsMinor.formatWon(),
+            value = savingsMinor.displayWon(),
             dotColor = kindDotColor(CategoryKind.SAVINGS),
             modifier = Modifier.weight(1f),
             scale = scale,

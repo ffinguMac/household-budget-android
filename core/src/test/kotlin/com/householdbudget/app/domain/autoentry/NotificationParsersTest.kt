@@ -56,6 +56,46 @@ class NotificationParsersTest {
     @Test fun kbankDeposit_withoutPipe_fallsBackToGeneric() =
         assertEquals(ParsedNotification(2000, IN, "김가짜"), p("입금 2,000원", "김가짜", NotificationParsers.KBANK_PACKAGE))
 
+    @Test fun groupAccountDepositInTitle_isExcluded() =
+        assertNull(p("모임통장 입금", "김가짜\n30,000원"))
+
+    @Test fun groupAccountDepositInBody_isExcluded() =
+        assertNull(p("30,000원 입금", "김가짜 | 모임 계좌(1234)"))
+
+    @Test fun groupAccountRewards_withoutDepositKeyword_areExcluded() {
+        listOf(
+            "모임통장 이자" to "35원",
+            "은행 알림" to "모임통장에 이자가 35원 들어왔어요",
+            "이자 지급 35원" to "모임통장(1234)",
+            "모임통장에서 이자 지급 35원" to "",
+            "모임 계좌 캐시백 적립" to "350원",
+        ).forEach { (title, body) -> assertNull("$title / $body", p(title, body)) }
+    }
+
+    @Test fun groupAccountPaymentWithCashback_isStillParsed() =
+        assertEquals(ParsedNotification(4500, OUT, "가짜커피"), p("모임통장(1234)", "가짜커피 4,500원 결제\n캐시백 지급 45원"))
+
+    @Test fun groupAccountWithdrawal_isStillParsed() =
+        assertEquals(ParsedNotification(30000, OUT, "가짜택시"), p("출금 30,000원", "가짜택시 | 모임통장(1234)"))
+
+    @Test fun personalDepositFromGroupAccount_isStillParsed() =
+        assertEquals(IN, p("입금 30,000원", "모임통장에서 내 계좌로 보냈어요")?.direction)
+
+    @Test fun personalDepositWithGroupAccountAsLabeledSender_isStillParsed() {
+        val deposit = p("입금 30,000원", "보낸 분: 모임통장 | 입금 계좌: 생활통장")
+        assertEquals(30000L, deposit?.amountMinor)
+        assertEquals(IN, deposit?.direction)
+    }
+
+    @Test fun groupAccountAsReceivingAccount_isExcludedEvenWithSenderLabel() =
+        assertNull(p("입금 30,000원", "보낸 분: 김가짜 | 입금 계좌: 모임통장"))
+
+    @Test fun kbankDepositWithGroupAccountAsSender_isStillParsed() =
+        assertEquals(
+            ParsedNotification(30000, IN, "모임통장"),
+            p("입금 30,000원", "모임통장 | 생활통장(1234)", NotificationParsers.KBANK_PACKAGE),
+        )
+
     @Test fun cardApprovalWithCashback_isOut() =
         assertEquals(OUT, p("가짜카드", "체크카드 승인 4,500원 가짜커피 캐시백 45원")?.direction)
 

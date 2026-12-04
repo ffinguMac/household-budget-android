@@ -65,7 +65,7 @@ import com.householdbudget.app.ui.components.cardBorder
 import com.householdbudget.app.ui.theme.Space
 import com.householdbudget.app.ui.util.GroupedDigitsTransformation
 import com.householdbudget.app.ui.util.formatMonthDayWeekday
-import com.householdbudget.app.ui.util.formatWon
+import com.householdbudget.app.ui.util.displayWon
 import com.householdbudget.app.ui.util.stripDigits
 import java.time.Instant
 import java.time.LocalDate
@@ -110,7 +110,7 @@ fun CashReserveScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         FitText(
-                            text = balance.formatWon(),
+                            text = balance.displayWon(),
                             style = MaterialTheme.typography.displaySmall,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -201,9 +201,9 @@ private fun CashEntryRow(entry: CashEntryEntity, today: LocalDate, onClick: () -
         )
         Text(
             text = if (deposit) {
-                stringResource(R.string.cash_amount_plus, entry.amountMinor.formatWon())
+                stringResource(R.string.cash_amount_plus, entry.amountMinor.displayWon())
             } else {
-                stringResource(R.string.cash_amount_minus, (-entry.amountMinor).formatWon())
+                stringResource(R.string.cash_amount_minus, (-entry.amountMinor).displayWon())
             },
             style = MaterialTheme.typography.titleMedium,
             color = if (deposit) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,

@@ -212,6 +212,10 @@ class BudgetViewModel(
         viewModelScope.launch { repository.setPaydayDom(day) }
     }
 
+    fun setAmountsHidden(value: Boolean) {
+        viewModelScope.launch { preferences.setAmountsHidden(value) }
+    }
+
     companion object {
         private const val DEFAULT_PAYDAY = 25
     }

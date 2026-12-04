@@ -33,10 +33,10 @@ import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Inventory2
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -74,8 +74,9 @@ import com.householdbudget.app.ui.components.AppTopBar
 import com.householdbudget.app.ui.components.FabContentBottomPadding
 import com.householdbudget.app.ui.components.ScreenHorizontalPadding
 import com.householdbudget.app.ui.theme.Space
+import com.householdbudget.app.ui.util.LocalAmountsHidden
+import com.householdbudget.app.ui.util.displayWon
 import com.householdbudget.app.ui.util.formatMonthDayWeekday
-import com.householdbudget.app.ui.util.formatWon
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -110,7 +111,7 @@ fun SettingsScreen(
     val reminderEnabled by prefs.reminderEnabled.collectAsStateWithLifecycle(initialValue = false)
     val reminderHour by prefs.reminderHour.collectAsStateWithLifecycle(initialValue = 21)
     val darkTheme by prefs.darkTheme.collectAsStateWithLifecycle(initialValue = false)
-    val appLockEnabled by prefs.appLockEnabled.collectAsStateWithLifecycle(initialValue = false)
+    val amountsHidden = LocalAmountsHidden.current
     val cashBalance by remember(repository) { repository.observeCashBalance() }.collectAsStateWithLifecycle(initialValue = 0L)
 
     var showPaydaySheet by remember { mutableStateOf(false) }
@@ -214,7 +215,7 @@ fun SettingsScreen(
                         title = stringResource(R.string.settings_budget_title),
                         subtitle = monthlyBudgetMinor.let { budget ->
                             if (budget != null) {
-                                stringResource(R.string.settings_budget_subtitle_set, budget.formatWon())
+                                stringResource(R.string.settings_budget_subtitle_set, budget.displayWon())
                             } else {
                                 stringResource(R.string.settings_budget_subtitle_unset)
                             }
@@ -231,7 +232,7 @@ fun SettingsScreen(
                         onClick = onOpenCash,
                         trailing = {
                             Text(
-                                text = cashBalance.formatWon(),
+                                text = cashBalance.displayWon(),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -349,10 +350,10 @@ fun SettingsScreen(
 
         item { Spacer(Modifier.height(Space.xxl)) }
 
-        // ── 보안 ─────────────────────────────────────────────────────────────
+        // ── 개인정보 ─────────────────────────────────────────────────────────
         item {
             Text(
-                text = stringResource(R.string.settings_group_security),
+                text = stringResource(R.string.settings_group_privacy),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = ScreenHorizontalPadding),
@@ -360,16 +361,14 @@ fun SettingsScreen(
             Spacer(Modifier.height(Space.sm))
             SettingsGroupPanel {
                 SettingsActionRow(
-                    icon = Icons.Filled.Lock,
-                    title = stringResource(R.string.settings_lock_title),
-                    subtitle = stringResource(R.string.settings_lock_subtitle),
-                    onClick = { scope.launch { prefs.setAppLockEnabled(!appLockEnabled) } },
+                    icon = Icons.Filled.VisibilityOff,
+                    title = stringResource(R.string.settings_hide_amounts_title),
+                    subtitle = stringResource(R.string.settings_hide_amounts_subtitle),
+                    onClick = { budgetViewModel.setAmountsHidden(!amountsHidden) },
                     trailing = {
                         Switch(
-                            checked = appLockEnabled,
-                            onCheckedChange = { checked ->
-                                scope.launch { prefs.setAppLockEnabled(checked) }
-                            },
+                            checked = amountsHidden,
+                            onCheckedChange = budgetViewModel::setAmountsHidden,
                             colors = settingsSwitchColors(),
                         )
                     },

@@ -37,6 +37,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.householdbudget.app.R
 import com.householdbudget.app.ui.theme.categoryStyleOf
+import com.householdbudget.app.ui.util.LocalAmountsHidden
+import com.householdbudget.app.ui.util.viewedAmount
 import java.util.Locale
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -71,9 +73,10 @@ internal fun MoneyMap(
     val typography = MaterialTheme.typography
     val onSurface = MaterialTheme.colorScheme.onSurface
     val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+    val amountsHidden = LocalAmountsHidden.current
     val descriptions =
         rows.map { row ->
-            val amount = compactAmountLabel(row.amountMinor)
+            val amount = viewedAmount(amountsHidden) { compactAmountLabel(row.amountMinor) }
             val pct = row.deltaPercent
             when {
                 pct == null -> stringResource(R.string.stats_map_tile_desc_flat, row.name, amount)
@@ -82,8 +85,7 @@ internal fun MoneyMap(
             }
         }
 
-    // 배치 + 텍스트 측정은 (행, 크기)가 바뀔 때만 다시 계산한다 — 리컴포지션마다
-    // squarify/measure 를 반복하지 않는 것이 이 화면 성능의 핵심.
+    // 배치는 행이나 크기가 바뀔 때만, 텍스트 측정은 표시 내용이나 스타일이 바뀔 때만 다시 한다.
     val placements =
         remember(rows, canvasSize) {
             if (canvasSize.width > 0 && canvasSize.height > 0) {
@@ -97,7 +99,7 @@ internal fun MoneyMap(
             }
         }
     val renderTiles =
-        remember(placements, textMeasurer, typography, onSurface, onSurfaceVariant, density) {
+        remember(placements, textMeasurer, typography, onSurface, onSurfaceVariant, density, amountsHidden) {
             // 줄마다 따로 재는 한 줄 문단이라 기본 Trim.Both에선 lineHeight가 무시된다 → Trim.None으로
             // 줄 높이를 글자 크기의 1.15배로 고정한다. 최소 BIG(80×64dp)엔 이모지·금액, 최소 MID(54×40dp)엔 금액만 들어간다.
             fun TextStyle.tile() =
@@ -145,7 +147,7 @@ internal fun MoneyMap(
                         emojiOnly()
                     } else {
                         val big = tier == TileTier.BIG
-                        val amount = AnnotatedString(compactAmountLabel(row.amountMinor))
+                        val amount = AnnotatedString(viewedAmount(amountsHidden) { compactAmountLabel(row.amountMinor) })
                         val amountLine = line(amount, if (big) bigAmount else midAmount)
                         val layouts = buildList {
                             add(line(AnnotatedString(style.emoji), if (big) bigEmoji else midEmoji))
@@ -238,6 +240,10 @@ private fun measureSingleLine(
         maxLines = 1,
         constraints = Constraints(maxWidth = maxWidthPx),
     )
+
+@Composable
+internal fun Long.displayCompactWon(): String =
+    viewedAmount(LocalAmountsHidden.current) { compactAmountLabel(this) }
 
 /** 타일 안에 넣는 짧은 금액 라벨: 12,345원 / 1.2만 / 350만 / 1.5억 */
 internal fun compactAmountLabel(minor: Long): String =

@@ -96,9 +96,32 @@ class BudgetRepositoryTest {
         tx(S + 1, 1_000, "EXPENSE"); tx(E - 1, 2_000, "EXPENSE"); tx(E, 3_000, "EXPENSE"); tx(E + 5, 4_000, "EXPENSE")
         val first = repo.observeArchivedPeriods().first().first { it.startEpochDay == S }
         assertEquals(2, repo.countTransactionsIn(first))
-        repo.deleteArchivedPeriod(first)
+        assertEquals(ArchiveDeleteResult.DELETED, repo.deleteArchivedPeriod(first))
         val left = repo.observeArchivedPeriods().first()
         assertEquals(listOf(E), left.map { it.startEpochDay })
         assertEquals(7_000L, left.single().totalExpenseMinor)
+    }
+
+    @Test fun deleteArchivedPeriod_rechecksPaydayAndPreservesCurrentTransactions() = runBlocking {
+        val prefs = UserPreferencesRepository(context)
+        val originalPayday = prefs.getPaydayDomSnapshot()
+        try {
+            prefs.setPaydayDom(23)
+            archive(S, E)
+            val id = tx(E - 1, 2_000, "EXPENSE")
+            val archived = repo.observeArchivedPeriods().first().single()
+
+            // On November 19, moving payday to the 20th moves the current start into the archive.
+            prefs.setPaydayDom(20)
+            assertEquals(ArchiveDeleteResult.OVERLAPS_CURRENT_PERIOD, repo.deleteArchivedPeriod(archived))
+            assertEquals(id, db.transactionDao().all().single().id)
+            assertEquals(archived.id, repo.observeArchivedPeriods().first().single().id)
+
+            prefs.setPaydayDom(23)
+            assertEquals(ArchiveDeleteResult.DELETED, repo.deleteArchivedPeriod(archived))
+            assertEquals(emptyList<TransactionEntity>(), db.transactionDao().all())
+        } finally {
+            prefs.setPaydayDom(originalPayday)
+        }
     }
 }

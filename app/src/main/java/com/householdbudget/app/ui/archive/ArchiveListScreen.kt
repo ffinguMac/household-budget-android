@@ -35,7 +35,7 @@ import com.householdbudget.app.ui.components.cardBorder
 import com.householdbudget.app.ui.components.pushedBottomPadding
 import com.householdbudget.app.ui.theme.Space
 import com.householdbudget.app.ui.util.formatRangeShort
-import com.householdbudget.app.ui.util.formatWon
+import com.householdbudget.app.ui.util.displayWon
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -145,9 +145,9 @@ private fun ArchiveCard(
             Spacer(Modifier.height(Space.xs))
             FitText(
                 text = if (netMinor >= 0) {
-                    stringResource(R.string.archive_net_left, netMinor.formatWon())
+                    stringResource(R.string.archive_net_left, netMinor.displayWon())
                 } else {
-                    stringResource(R.string.archive_net_over, (-netMinor).formatWon())
+                    stringResource(R.string.archive_net_over, (-netMinor).displayWon())
                 },
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -156,9 +156,9 @@ private fun ArchiveCard(
             FitText(
                 text = stringResource(
                     R.string.archive_detail_totals,
-                    row.totalIncomeMinor.formatWon(),
-                    row.totalExpenseMinor.formatWon(),
-                    row.totalSavingsMinor.formatWon(),
+                    row.totalIncomeMinor.displayWon(),
+                    row.totalExpenseMinor.displayWon(),
+                    row.totalSavingsMinor.displayWon(),
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

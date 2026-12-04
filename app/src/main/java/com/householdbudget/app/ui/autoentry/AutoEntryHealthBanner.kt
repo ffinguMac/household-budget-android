@@ -79,7 +79,7 @@ fun AutoEntryHealthBanner(
     val scope = rememberCoroutineScope()
     var showDisclosure by remember { mutableStateOf(false) }
     val health = status?.health ?: return
-    if (health == AutoEntryHealth.OK) return
+    if (!status.hasNotificationConsent || health == AutoEntryHealth.OK) return
 
     val (title, desc) = when (health) {
         AutoEntryHealth.ACCESS_OFF -> R.string.auto_health_off_title to R.string.auto_health_off_desc
@@ -137,7 +137,10 @@ fun AutoEntryHealthBanner(
             }
         }
     }
-    if (showDisclosure) NotificationAccessDisclosure(onDismiss = { showDisclosure = false })
+    if (showDisclosure) NotificationAccessDisclosure(
+        onDismiss = { showDisclosure = false },
+        onAlreadyGranted = { reconnect(context, scope) },
+    )
 }
 
 /** "방금" / "5분 전" / "2시간 전" / "3일 전". */

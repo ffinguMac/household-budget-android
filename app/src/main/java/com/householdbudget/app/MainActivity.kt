@@ -3,35 +3,39 @@ package com.householdbudget.app
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.householdbudget.app.data.repository.BudgetRepository
-import com.householdbudget.app.security.AppLockGate
 import com.householdbudget.app.ui.BudgetNavHost
 import com.householdbudget.app.ui.BudgetViewModel
 import com.householdbudget.app.ui.BudgetViewModelFactory
 import com.householdbudget.app.ui.calendar.CalendarViewModel
 import com.householdbudget.app.ui.calendar.CalendarViewModelFactory
 import com.householdbudget.app.ui.theme.HouseholdBudgetTheme
+import com.householdbudget.app.ui.util.LocalAmountsHidden
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 
-// BiometricPrompt(AppLockGate)가 FragmentActivity 를 요구해 ComponentActivity 대신 상속한다.
-class MainActivity : FragmentActivity() {
+class MainActivity : ComponentActivity() {
     /** 리마인더 알림으로 열렸으면 true. "확인 필요" 화면으로 옮긴 뒤 false 로 되돌린다(1회성). */
     private val openPending = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) consumeOpenPending(intent)
+        if (savedInstanceState == null) {
+            consumeOpenPending(intent)
+        } else {
+            openPending.value = savedInstanceState.getBoolean(STATE_OPEN_PENDING)
+        }
         val app = application as BudgetApplication
         val preferences = app.container.userPreferencesRepository
         // shortcut: 첫 읽기를 막고 기다린다(수 ms). 느려지면 스플래시로 옮긴다
@@ -39,9 +43,11 @@ class MainActivity : FragmentActivity() {
         applySystemBars(initialDark)
         setContent {
             val dark by preferences.darkTheme.collectAsStateWithLifecycle(initialDark)
+            // 저장된 설정을 읽기 전에는 금액을 먼저 노출하지 않는다.
+            val amountsHidden by preferences.amountsHidden.collectAsStateWithLifecycle(initialValue = true)
             LaunchedEffect(dark) { applySystemBars(dark) }
             HouseholdBudgetTheme(dark = dark) {
-                AppLockGate(preferences = preferences) {
+                CompositionLocalProvider(LocalAmountsHidden provides amountsHidden) {
                     BudgetApp(
                         budgetViewModel =
                             viewModel(
@@ -72,6 +78,11 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_OPEN_PENDING, openPending.value)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         consumeOpenPending(intent)
@@ -94,6 +105,7 @@ class MainActivity : FragmentActivity() {
 
     companion object {
         const val EXTRA_OPEN_PENDING = "open_pending"
+        private const val STATE_OPEN_PENDING = "state_open_pending"
     }
 }
 

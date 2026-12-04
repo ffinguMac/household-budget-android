@@ -78,7 +78,7 @@ class BackupRepository(
             safetyFile.delete()
         }
         _safetyCopy.value = if (safetyFile.exists()) {
-            BackupCodec.fromJson(safetyFile.readText()).getOrNull()?.let { SafetyCopyInfo(safetyFile.lastModified(), it) }
+            runCatching { readSafetyCopy() }.getOrNull()?.let { SafetyCopyInfo(safetyFile.lastModified(), it) }
         } else {
             null
         }
@@ -89,7 +89,7 @@ class BackupRepository(
 
     fun exportTo(uri: Uri) = launchWork {
         val ok = runCatching {
-            val bytes = exportJson().toByteArray(Charsets.UTF_8)
+            val bytes = exportBytes()
             openForWrite(uri).use { it.write(bytes) }
         }.isSuccess
         if (!ok) runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
@@ -148,8 +148,14 @@ class BackupRepository(
     }
 
     /** 읽기 검사를 통과하는 내용만 내보낸다(못 읽는 백업이나 사본을 만들지 않게). */
-    suspend fun exportJson(): String =
-        BackupCodec.toJson(snapshot(), clock(), appVersion).also { BackupCodec.fromJson(it).getOrThrow() }
+    private suspend fun exportBytes(): ByteArray {
+        val json = BackupCodec.toJson(snapshot(), clock(), appVersion)
+        val bytes = BackupCodec.encodeCapped(json)
+        BackupCodec.fromJson(json).getOrThrow()
+        return bytes
+    }
+
+    suspend fun exportJson(): String = exportBytes().toString(Charsets.UTF_8)
 
     /** 지금 기록을 [snapshot]으로 바꾼다. 바꾸기 전 상태는 [safetyFile]에 남긴다. */
     suspend fun restore(snapshot: BackupSnapshot): RestoreResult = guarded {
@@ -160,7 +166,7 @@ class BackupRepository(
     /** 사본 상태와 지금 상태를 맞바꾼다. 사본이 없으면 null. */
     suspend fun undoRestore(): RestoreResult? = guarded {
         if (!safetyFile.exists()) return@guarded null
-        val snapshot = BackupCodec.fromJson(safetyFile.readText()).getOrThrow()
+        val snapshot = readSafetyCopy()
         saveSafetyCopy()
         replace(snapshot)
     }?.also { runCatching { afterRestore() } }
@@ -169,11 +175,15 @@ class BackupRepository(
     private suspend fun <T> guarded(block: suspend () -> T): T =
         withContext(Dispatchers.IO + NonCancellable) { lock.withLock { block() } }
 
+    private fun readSafetyCopy(): BackupSnapshot =
+        BackupCodec.fromJson(safetyFile.inputStream().use { BackupCodec.readCapped(it) }).getOrThrow()
+
     internal suspend fun saveSafetyCopy() {
+        val bytes = exportBytes()
         safetyFile.parentFile?.mkdirs()
         val tmp = File(safetyFile.parentFile, safetyFile.name + ".tmp")
         FileOutputStream(tmp).use {
-            it.write(exportJson().toByteArray(Charsets.UTF_8))
+            it.write(bytes)
             it.fd.sync()
         }
         if (!tmp.renameTo(safetyFile)) error("safety copy rename failed")
@@ -206,6 +216,8 @@ class BackupRepository(
         database.withTransaction {
             val db = database.openHelper.writableDatabase
             // 자식 테이블부터. 알림 로그·자동 기록은 남긴다: 같은 알림이 다시 와도 중복으로 알아보고, 확인 대기도 잃지 않는다.
+            // 백업에는 알림과 거래를 연결하는 영구 식별자가 없다. 복원된 거래의 로컬 id는 재사용될 수 있다.
+            db.execSQL("UPDATE auto_entries SET transaction_id = NULL WHERE transaction_id IS NOT NULL")
             listOf("transactions", "category_budgets", "merchant_rules", "cash_entries", "archived_periods")
                 .forEach { db.execSQL("DELETE FROM `$it`") }
             db.execSQL("DELETE FROM categories WHERE parent_id IS NOT NULL")
@@ -217,12 +229,6 @@ class BackupRepository(
             s.merchantRules.forEach { database.merchantRuleDao().upsert(it) }
             s.archivedPeriods.forEach { database.archivedPeriodDao().insert(it) }
             s.cashEntries.forEach { database.cashEntryDao().insert(it) }
-            // 자동 기록 → 거래 연결은 같은 자동 거래(같은 id·금액)가 복원됐을 때만 남긴다.
-            db.execSQL(
-                "UPDATE auto_entries SET transaction_id = NULL WHERE transaction_id IS NOT NULL AND NOT EXISTS (" +
-                    "SELECT 1 FROM transactions t WHERE t.id = auto_entries.transaction_id " +
-                    "AND t.source = 'AUTO' AND t.amount_minor = auto_entries.amount_minor)",
-            )
         }
         val result = runCatching {
             with(s.prefs) {

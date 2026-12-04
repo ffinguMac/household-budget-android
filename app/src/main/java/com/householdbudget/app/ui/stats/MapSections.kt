@@ -28,7 +28,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.householdbudget.app.R
 import com.householdbudget.app.ui.theme.Space
-import com.householdbudget.app.ui.util.formatWon
+import com.householdbudget.app.ui.util.displayWon
 
 
 @Composable
@@ -60,13 +60,19 @@ internal fun MapSummaryCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                text = summary.spentMinor.formatWon(),
+                text = summary.spentMinor.displayWon(),
                 style = MaterialTheme.typography.displaySmall,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             if (summary.hasIncome) {
                 SummaryLine(summary)
                 SummaryBar(summary)
+            } else if (summary.savingsMinor > 0) {
+                Text(
+                    text = stringResource(R.string.stats_map_summary_savings, summary.savingsMinor.displayCompactWon()),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -77,16 +83,16 @@ private fun SummaryLine(summary: MapSummary) {
     val income =
         stringResource(
             R.string.stats_map_summary_income,
-            compactAmountLabel(summary.incomeMinor),
+            summary.incomeMinor.displayCompactWon(),
             summary.spentPercent,
         )
     val savings =
-        stringResource(R.string.stats_map_summary_savings, compactAmountLabel(summary.savingsMinor))
+        stringResource(R.string.stats_map_summary_savings, summary.savingsMinor.displayCompactWon())
     val last =
         if (summary.isOver) {
-            stringResource(R.string.stats_map_summary_over, compactAmountLabel(-summary.leftoverMinor))
+            stringResource(R.string.stats_map_summary_over, (-summary.leftoverMinor).displayCompactWon())
         } else {
-            stringResource(R.string.stats_map_summary_leftover, compactAmountLabel(summary.leftoverMinor))
+            stringResource(R.string.stats_map_summary_leftover, summary.leftoverMinor.displayCompactWon())
         }
     val error = MaterialTheme.colorScheme.error
     Text(

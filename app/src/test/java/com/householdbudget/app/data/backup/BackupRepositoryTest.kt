@@ -61,8 +61,8 @@ class BackupRepositoryTest {
 
     private val restoredPrefs = mutableListOf<BackupPrefs>()
 
-    private fun newRepo() = BackupRepository(
-        context, db, prefs, lock, dir, "1.0", scope = CoroutineScope(Dispatchers.Default),
+    private fun newRepo(appVersion: String = "1.0") = BackupRepository(
+        context, db, prefs, lock, dir, appVersion, scope = CoroutineScope(Dispatchers.Default),
         onPrefsRestored = { restoredPrefs += it }, clock = { now },
     )
 
@@ -127,17 +127,17 @@ class BackupRepositoryTest {
         assertEquals("빵집", db.categoryDao().all().single { it.icon == "🥐" }.name)
     }
 
-    @Test fun export_hasHeaderAndLeavesOutNotificationsAndAppLock() = runBlocking {
+    @Test fun export_hasHeaderAndLeavesOutNotificationsAndDisplayPrivacy() = runBlocking {
         seed()
-        prefs.setAppLockEnabled(true)
+        prefs.setAmountsHidden(true)
         val root = JSONObject(repo.exportJson())
         assertEquals("household-budget-backup", root.getString("format"))
         assertEquals(1, root.getInt("formatVersion"))
         assertEquals(9, root.getInt("dbVersion"))
         assertEquals("2026-11-25T00:00:00Z", root.getString("exportedAt"))
         assertFalse(root.has("autoEntries") || root.has("notificationLog"))
-        assertFalse(root.getJSONObject("prefs").has("appLockEnabled"))
-        prefs.setAppLockEnabled(false)
+        assertFalse(root.getJSONObject("prefs").has("amountsHidden"))
+        prefs.setAmountsHidden(false)
     }
 
     private fun autoEntry(txId: Long?, amount: Long, status: String) = AutoEntryEntity(
@@ -145,23 +145,28 @@ class BackupRepositoryTest {
         merchant = "m", merchantKey = "m", status = status, transactionId = txId,
     )
 
-    @Test fun restore_keepsLogAndPending_andUnlinksAutoEntriesWhoseTransactionChanged() = runBlocking {
+    @Test fun restoreAndUndo_keepLogAndPending_butDetachReusedTransactionIds() = runBlocking {
         seed()
         val autoTx = db.transactionDao().all().single { it.source == TransactionSource.AUTO }
-        val manualTx = db.transactionDao().all().single { it.source == TransactionSource.MANUAL }
-        val json = repo.exportJson()
+        val source = BackupCodec.fromJson(repo.exportJson()).getOrThrow()
+        val foreign = autoTx.copy(occurredEpochDay = autoTx.occurredEpochDay + 1, memo = "다른 거래")
+        val replacement = source.copy(transactions = source.transactions.map { if (it.id == foreign.id) foreign else it })
         db.notificationLogDao().insert(NotificationLogEntity(packageName = "p", notificationKey = "k", postTimeMs = 1, title = "t", body = "b", contentHash = "h"))
         val pending = db.autoEntryDao().insert(autoEntry(null, 1_000, "PENDING"))
         val linked = db.autoEntryDao().insert(autoEntry(autoTx.id, autoTx.amountMinor, "REGISTERED"))
-        val wrongTx = db.autoEntryDao().insert(autoEntry(manualTx.id, manualTx.amountMinor, "REGISTERED"))
-        val gone = db.autoEntryDao().insert(autoEntry(9_999, 1, "REGISTERED"))
-        restoreText(json).getOrThrow()
+        assertEquals(RestoreResult.RESTORED, repo.restore(replacement))
+        assertEquals(foreign, db.transactionDao().getById(autoTx.id))
         assertEquals(1, db.notificationLogDao().count())
         assertEquals(1, db.autoEntryDao().observeCountByStatus("PENDING").first())
         assertNotNull(db.autoEntryDao().getById(pending))
-        assertEquals(autoTx.id, db.autoEntryDao().getById(linked)?.transactionId)
-        assertNull(db.autoEntryDao().getById(wrongTx)?.transactionId)
-        assertNull(db.autoEntryDao().getById(gone)?.transactionId)
+        assertEquals(autoEntry(autoTx.id, autoTx.amountMinor, "REGISTERED").copy(id = linked, transactionId = null), db.autoEntryDao().getById(linked))
+
+        val linkedAfterRestore = db.autoEntryDao().insert(autoEntry(foreign.id, foreign.amountMinor, "REGISTERED"))
+        assertEquals(RestoreResult.RESTORED, repo.undoRestore())
+        assertEquals(autoTx, db.transactionDao().getById(autoTx.id))
+        assertEquals(autoEntry(null, foreign.amountMinor, "REGISTERED").copy(id = linkedAfterRestore), db.autoEntryDao().getById(linkedAfterRestore))
+        assertEquals(autoEntry(null, 1_000, "PENDING").copy(id = pending), db.autoEntryDao().getById(pending))
+        assertEquals(1, db.notificationLogDao().count())
     }
 
     @Test fun restore_setsArchiveCursorAndResyncsReminder() = runBlocking {
@@ -196,6 +201,33 @@ class BackupRepositoryTest {
             BackupStatus.Done(BackupOutcome.INVALID_FILE, BackupError.NOT_BACKUP),
             repo.status.first { it is BackupStatus.Done && it.outcome == BackupOutcome.INVALID_FILE },
         )
+    }
+
+    @Test fun utf8Export_acceptsTheLimitAndRejectsOneExtraByteBeforeRestore() = runBlocking {
+        val original = repo.exportJson()
+        val budget = BackupCodec.MAX_BYTES - original.toByteArray(Charsets.UTF_8).size + "1.0".length
+        val boundaryVersion = "가".repeat(budget / 3) + "a".repeat(budget % 3)
+        val file = File(dir.apply { mkdirs() }, "out.json")
+        val uri = Uri.fromFile(file)
+        val atLimit = newRepo(boundaryVersion)
+        atLimit.exportTo(uri)
+        assertEquals(BackupStatus.Done(BackupOutcome.EXPORTED), atLimit.status.first { it is BackupStatus.Done })
+        assertEquals(BackupCodec.MAX_BYTES.toLong(), file.length())
+        repo.load(uri)
+        val loaded = repo.status.first { it is BackupStatus.Confirm || it is BackupStatus.Done }
+        assertTrue(loaded is BackupStatus.Confirm)
+        val snapshot = (loaded as BackupStatus.Confirm).snapshot
+        assertEquals(BackupCodec.fromJson(original).getOrThrow(), snapshot)
+
+        repo.saveSafetyCopy()
+        val overLimit = newRepo(boundaryVersion + "a")
+        overLimit.exportTo(Uri.fromFile(File(dir, "too-large.json")))
+        assertEquals(BackupStatus.Done(BackupOutcome.EXPORT_FAILED), overLimit.status.first { it is BackupStatus.Done })
+        val changedPayday = if (snapshot.prefs.paydayDom == 1) 2 else 1
+        overLimit.confirmRestore(snapshot.copy(prefs = snapshot.prefs.copy(paydayDom = changedPayday)))
+        assertEquals(BackupStatus.Done(BackupOutcome.RESTORE_FAILED), overLimit.status.first { it is BackupStatus.Done })
+        assertEquals(snapshot.prefs.paydayDom, prefs.getPaydayDomSnapshot())
+        assertEquals(original, repo.safetyFile.readText())
     }
 
     @Test fun staleSafetyCopy_isDroppedAfterSevenDays() = runBlocking {

@@ -3,19 +3,43 @@ package com.householdbudget.app.data.preferences
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "user_prefs")
 
+private val notificationConsentVersion = intPreferencesKey("consent_version")
+private const val CURRENT_NOTIFICATION_CONSENT_VERSION = 1
+private var consentStore: DataStore<Preferences>? = null
+
+@Synchronized
+private fun notificationConsentStore(context: Context): DataStore<Preferences> =
+    consentStore ?: PreferenceDataStoreFactory.create {
+        File(context.noBackupFilesDir, "notification_consent.preferences_pb")
+    }.also { consentStore = it }
+
 class UserPreferencesRepository(context: Context) {
     private val dataStore = context.applicationContext.dataStore
+    private val consentStore = notificationConsentStore(context.applicationContext)
+
+    internal suspend fun hasNotificationConsent(): Boolean = consentStore.data
+        .map { it[notificationConsentVersion] == CURRENT_NOTIFICATION_CONSENT_VERSION }
+        .catch { if (it is IOException) emit(false) else throw it }
+        .first()
+
+    internal suspend fun confirmNotificationConsent() {
+        consentStore.edit { it[notificationConsentVersion] = CURRENT_NOTIFICATION_CONSENT_VERSION }
+    }
 
     val paydayDom: Flow<Int> =
         dataStore.data.map { prefs ->
@@ -71,11 +95,11 @@ class UserPreferencesRepository(context: Context) {
         dataStore.edit { it[REMINDER_HOUR] = value }
     }
 
-    val appLockEnabled: Flow<Boolean> =
-        dataStore.data.map { prefs -> prefs[APP_LOCK_ENABLED] ?: false }
+    val amountsHidden: Flow<Boolean> =
+        dataStore.data.map { prefs -> prefs[AMOUNTS_HIDDEN] ?: false }
 
-    suspend fun setAppLockEnabled(value: Boolean) {
-        dataStore.edit { it[APP_LOCK_ENABLED] = value }
+    suspend fun setAmountsHidden(value: Boolean) {
+        dataStore.edit { it[AMOUNTS_HIDDEN] = value }
     }
 
     val darkTheme: Flow<Boolean> =
@@ -155,7 +179,7 @@ class UserPreferencesRepository(context: Context) {
         private val MONTHLY_BUDGET_MINOR = longPreferencesKey("monthly_budget_minor")
         private val REMINDER_ENABLED = booleanPreferencesKey("reminder_enabled")
         private val REMINDER_HOUR = intPreferencesKey("reminder_hour")
-        private val APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
+        private val AMOUNTS_HIDDEN = booleanPreferencesKey("amounts_hidden")
         private val DARK_THEME = booleanPreferencesKey("dark_theme")
         private val LEGACY_LABEL_CLEANUP_DONE = booleanPreferencesKey("legacy_label_cleanup_done")
         private val AUTO_SETUP_AT = longPreferencesKey("auto_entry_setup_at_ms")

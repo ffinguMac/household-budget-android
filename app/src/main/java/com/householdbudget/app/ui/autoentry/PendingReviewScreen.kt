@@ -72,7 +72,7 @@ import com.householdbudget.app.ui.components.pushedBottomPadding
 import com.householdbudget.app.ui.feed.budgetStatus
 import com.householdbudget.app.ui.theme.Space
 import com.householdbudget.app.ui.util.formatShortDayLabel
-import com.householdbudget.app.ui.util.formatWon
+import com.householdbudget.app.ui.util.displayWon
 import java.time.LocalDate
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.delay
@@ -262,7 +262,7 @@ private fun TriageBody(
                         overflow = TextOverflow.Ellipsis,
                     )
                     FitText(
-                        text = entry.amountMinor.formatWon(),
+                        text = entry.amountMinor.displayWon(),
                         style = MaterialTheme.typography.displaySmall,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
@@ -292,7 +292,7 @@ private fun TriageBody(
                             modifier = Modifier.weight(1f),
                         )
                         Text(
-                            e.amountMinor.formatWon(),
+                            e.amountMinor.displayWon(),
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -443,7 +443,7 @@ private fun DoneContent(
             )
             if (recordedTotal > 0) {
                 Text(
-                    stringResource(R.string.auto_pending_done_total, recordedTotal.formatWon()),
+                    stringResource(R.string.auto_pending_done_total, recordedTotal.displayWon()),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -468,7 +468,7 @@ private fun DoneContent(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    remaining.formatWon(),
+                    remaining.displayWon(),
                     style = MaterialTheme.typography.titleLarge,
                     color = if (remaining < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                 )

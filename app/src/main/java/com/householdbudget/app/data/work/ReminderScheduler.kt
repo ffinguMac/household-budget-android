@@ -27,9 +27,8 @@ object ReminderScheduler {
         WorkManager.getInstance(context.applicationContext)
             .enqueueUniquePeriodicWork(
                 UNIQUE_NAME,
-                // shortcut: KEEP 이면 Doze·시간대 변경으로 밀린 시각이 설정에서 다시 저장할 때까지 유지됨, 정시가 중요해지면 시작 때 재정렬 추가
-                // 앱 시작 때는 KEEP: 리마인더 시각에 WorkManager 가 프로세스를 깨워도 오늘 실행이 내일로 밀리지 않게.
-                if (replace) ExistingPeriodicWorkPolicy.UPDATE else ExistingPeriodicWorkPolicy.KEEP,
+                // 설정 변경은 새로운 최초 실행 시각을 적용해야 한다. 앱 시작은 기존 예약만 보장한다.
+                if (replace) ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE else ExistingPeriodicWorkPolicy.KEEP,
                 request,
             )
     }
