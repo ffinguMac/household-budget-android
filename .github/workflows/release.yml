@@ -1,0 +1,119 @@
+name: Release to Play
+
+on:
+  push:
+    branches: [master]
+    paths: ['app/**', 'core/**', 'gradle/**', '*.gradle.kts', 'gradle.properties']
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: play-release
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: play
+    permissions:
+      contents: read
+    outputs:
+      version_code: ${{ steps.version.outputs.code }}
+      version_name: ${{ steps.version.outputs.name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Set up Android SDK 36
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
+        with:
+          packages: 'platforms;android-36 build-tools;35.0.0'
+
+      - name: 버전 정하기
+        id: version
+        run: |
+          # 오프셋 100: 워크플로 파일 이름을 바꾸면 실행 번호가 다시 1부터라 오프셋을 올려야 한다.
+          echo "code=$((GITHUB_RUN_NUMBER + 100))" >> "$GITHUB_OUTPUT"
+          name="$(grep '^appVersionName=' gradle.properties | cut -d= -f2)"
+          test -n "$name" || { echo "::error::gradle.properties에 appVersionName이 없어요"; exit 1; }
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - name: 서명 준비
+        env:
+          UPLOAD_KEYSTORE_BASE64: ${{ secrets.UPLOAD_KEYSTORE_BASE64 }}
+          UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.UPLOAD_KEYSTORE_PASSWORD }}
+          UPLOAD_KEY_ALIAS: ${{ secrets.UPLOAD_KEY_ALIAS }}
+          UPLOAD_KEY_PASSWORD: ${{ secrets.UPLOAD_KEY_PASSWORD }}
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -z "$UPLOAD_KEYSTORE_BASE64" ] || [ -z "$UPLOAD_KEYSTORE_PASSWORD" ] || [ -z "$UPLOAD_KEY_ALIAS" ] \
+            || [ -z "$UPLOAD_KEY_PASSWORD" ] || [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ]; then
+            echo "::error::play 환경의 서명·업로드 시크릿이 비어 있어요"
+            exit 1
+          fi
+          printf '%s' "$UPLOAD_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          test -s "$RUNNER_TEMP/upload.jks" || { echo "::error::키스토어를 풀지 못했어요"; exit 1; }
+          esc() { printf '%s' "${1//\\/\\\\}"; }  # Java properties: 역슬래시 이스케이프
+          {
+            echo "storeFile=$(esc "$RUNNER_TEMP/upload.jks")"
+            echo "storePassword=$(esc "$UPLOAD_KEYSTORE_PASSWORD")"
+            echo "keyAlias=$(esc "$UPLOAD_KEY_ALIAS")"
+            echo "keyPassword=$(esc "$UPLOAD_KEY_PASSWORD")"
+          } > keystore.properties
+
+      - name: 서명된 AAB 빌드
+        run: ./gradlew --no-daemon :app:bundleRelease -PappVersionCode=${{ steps.version.outputs.code }}
+
+      - name: debug 키 서명 막기
+        run: |
+          AAB=app/build/outputs/bundle/release/app-release.aab
+          keytool -printcert -jarfile "$AAB" > "$RUNNER_TEMP/cert.txt"
+          if ! grep -q 'Owner:' "$RUNNER_TEMP/cert.txt"; then
+            echo "::error::AAB에 서명이 없어요. 업로드를 멈춥니다."; exit 1
+          fi
+          if grep -q 'CN=Android Debug' "$RUNNER_TEMP/cert.txt"; then
+            echo "::error::AAB가 debug 키로 서명됐어요. 업로드를 멈춥니다."; exit 1
+          fi
+
+      - name: Play에 업로드
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: io.github.ffingumac.householdbudget
+          releaseFiles: app/build/outputs/bundle/release/app-release.aab
+          mappingFile: app/build/outputs/mapping/release/mapping.txt
+          track: ${{ vars.PLAY_TRACK || 'internal' }}
+          status: ${{ vars.PLAY_RELEASE_STATUS || 'draft' }}
+          releaseName: ${{ steps.version.outputs.name }} (${{ steps.version.outputs.code }})
+          whatsNewDirectory: distribution/whatsnew
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ steps.version.outputs.code }}
+          retention-days: 14
+          path: |
+            app/build/outputs/bundle/release/app-release.aab
+            app/build/outputs/mapping/release/mapping.txt
+
+      - name: 서명 파일 지우기
+        if: always()
+        run: rm -f keystore.properties "$RUNNER_TEMP/upload.jks"
+
+  tag:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: 태그와 GitHub Release (바이너리 없음)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.deploy.outputs.version_name }}-${{ needs.deploy.outputs.version_code }}
+        run: gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" --generate-notes
