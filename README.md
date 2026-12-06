@@ -28,6 +28,10 @@
    도메인 단위 테스트(SDK 불필요): `gradlew.bat :core:test`  
    앱 단위 테스트: `gradlew.bat :app:testDebugUnitTest`(SDK 필요)
 
+## 브랜치와 배포 (CI/CD)
+
+기본·출시 브랜치는 `master`다. 작업 PR은 `dev`로 올리고(squash), `master`에는 `dev`만 합친다(merge commit). 모든 PR에서 `build-and-test`(테스트·린트·debug 빌드)가 돌고, `dev` → `master` PR에는 Claude가 리뷰 코멘트를 단다(머지를 막지 않음). `master`에 머지되면 서명된 AAB가 Play 내부 테스트 트랙에 올라간다. 자세한 것은 [`docs/play/README.md`](docs/play/README.md).
+
 ## 참고
 
 상위 워크스페이스의 `.cursorrules`(다른 프로젝트용)와 분리하려면, Cursor에서 이 하위 폴더만 열거나 `.cursor/rules`의 glob이 `household-budget-android/**`를 가리키도록 유지한다.

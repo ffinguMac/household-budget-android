@@ -28,6 +28,17 @@
 - [ ] 테스터 12명 이상, 14일 연속 유지(개인 계정 조건, 최신 값 확인)
 - [ ] 프로덕션 액세스 신청 후 프로덕션 출시
 
+## 자동 배포
+- 흐름: 기능 브랜치 → `dev`(squash) → `master`(merge commit) → `release.yml`이 Play 내부 테스트 트랙(`PLAY_TRACK`)에 업로드, 태그 `v<appVersionName>-<버전코드>`와 GitHub Release(바이너리 없음) 생성.
+- 배포는 `app/`, `core/`, `gradle/`, `*.gradle.kts`, `gradle.properties`가 바뀐 머지에서만 돈다. 손으로는 Actions에서 `Release to Play` → Run workflow(`master`).
+- 출시 전에 고칠 파일: `gradle.properties`의 `appVersionName`, `distribution/whatsnew/whatsnew-ko-KR`(500자 이하).
+- 버전 코드는 자동(`실행 번호 + 100`, `-PappVersionCode`). 손으로 올리지 않는다. 로컬 빌드는 `gradle.properties`의 `appVersionCode`를 쓴다.
+- Alpha로 보내기: Play Console의 내부 테스트 출시에서 "출시 승격".
+- `PLAY_RELEASE_STATUS`가 `draft`인 동안은 Console에서 출시 버튼을 눌러야 한다. Alpha 검토 통과 뒤 `completed`로.
+- 되돌리기: `dev`에서 revert PR → `master` 머지(더 높은 버전 코드로 다시 배포).
+- `release.yml` 파일 이름을 바꾸면 실행 번호가 1부터 다시 시작하므로 버전 코드 오프셋(100)을 올려야 한다.
+- 처음 한 번 설정(환경 `play`, 시크릿, 변수, 룰셋)과 실패 대응은 `docs/superpowers/specs/2026-12-06-ci-cd-design.md` 7·8절.
+
 ## 공식 도움말 (제가 아는 한 맞는 주소예요. 열어서 확인하세요)
 - 데이터 보안 섹션: https://support.google.com/googleplay/android-developer/answer/10787469
 - 개인정보처리방침/사용자 데이터 정책 센터: https://support.google.com/googleplay/android-developer/topic/9858052
