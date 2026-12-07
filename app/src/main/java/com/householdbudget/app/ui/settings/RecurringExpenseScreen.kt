@@ -55,6 +55,8 @@ import com.householdbudget.app.domain.CategoryKind
 import com.householdbudget.app.ui.BudgetViewModel
 import com.householdbudget.app.ui.components.AppTopBar
 import com.householdbudget.app.ui.components.CategoryPicker
+import com.householdbudget.app.ui.components.CustomCategoryDialogs
+import com.householdbudget.app.ui.components.CustomCategoryRequest
 import com.householdbudget.app.ui.components.EmptyState
 import com.householdbudget.app.ui.components.ScreenHorizontalPadding
 import com.householdbudget.app.ui.components.cardBorder
@@ -193,6 +195,8 @@ private fun RecurringSheetContent(
     // 두 번 눌러 두 번 저장되지 않게, 호출이 끝날 때까지 버튼을 막는다.
     var saving by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var customRequest by remember { mutableStateOf<CustomCategoryRequest?>(null) }
+    val hiddenLeafIds by budgetViewModel.hiddenCustomLeafIds.collectAsStateWithLifecycle()
 
     val amount = amountText.toLongOrNull() ?: 0L
     val day = dayText.toIntOrNull()
@@ -284,6 +288,9 @@ private fun RecurringSheetContent(
                 childrenByParent = childrenByParent,
                 selectedLeafId = categoryId,
                 onLeafSelected = { categoryId = it.id; error = false },
+                hiddenLeafIds = hiddenLeafIds,
+                onAddCustom = { customRequest = CustomCategoryRequest.Add(it) },
+                onEditCustom = { customRequest = CustomCategoryRequest.Edit(it) },
             )
             Spacer(Modifier.height(Space.xs))
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -302,6 +309,15 @@ private fun RecurringSheetContent(
             }
         }
     }
+
+    CustomCategoryDialogs(
+        request = customRequest,
+        budgetViewModel = budgetViewModel,
+        onDismiss = { customRequest = null },
+        onCreated = { categoryId = it.id; error = false },
+        // 고르던 항목을 지우면 옮겨 간 곳으로 바꿔 둔다(저장된 고정지출은 저장소가 함께 옮긴다).
+        onDeleted = { deleted, movedTo -> if (categoryId == deleted.id) categoryId = movedTo.id },
+    )
 
     if (showDeleteConfirm && rule != null) {
         AlertDialog(
