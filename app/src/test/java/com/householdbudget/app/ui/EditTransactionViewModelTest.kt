@@ -71,6 +71,18 @@ class EditTransactionViewModelTest {
         assertEquals(0, txCount()); assertEquals(1, successes)
     }
 
+    @Test fun newTransaction_startsOnGivenDate() {
+        val day = LocalDate.of(2026, 11, 3)
+        val vm = EditTransactionViewModel(repo, null, day)
+        vm.setAmountText("4500"); vm.setCategoryId(leafId)
+        vm.save({}, {})
+        idle()
+        assertEquals(day, vm.uiState.value.date)
+        val saved = db.openHelper.readableDatabase.query("SELECT occurred_epoch_day FROM transactions")
+            .use { it.moveToFirst(); it.getLong(0) }
+        assertEquals(day.toEpochDay(), saved)
+    }
+
     @Test fun save_invalid_doesNotLockButton() {
         val vm = EditTransactionViewModel(repo, null)
         var invalid = 0

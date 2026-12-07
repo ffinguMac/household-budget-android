@@ -144,7 +144,7 @@ fun MainTabScaffold(
     budgetViewModel: BudgetViewModel,
     calendarViewModel: CalendarViewModel,
     repository: BudgetRepository,
-    onNavigateAdd: () -> Unit,
+    onNavigateAdd: (epochDay: Long?) -> Unit,
     onNavigateEdit: (Long) -> Unit,
     openPending: Boolean = false,
     onOpenPendingHandled: () -> Unit = {},
@@ -152,6 +152,8 @@ fun MainTabScaffold(
     // enum 은 기본 Saver 가 없어 ordinal 로 저장하고 파생시킨다.
     var selectedOrdinal by rememberSaveable { mutableIntStateOf(MainTab.FEED.ordinal) }
     val selected = MainTab.entries[selectedOrdinal]
+    // 달력 탭에서 고른 날짜. + 를 누르면 그 날짜로 새 거래를 연다.
+    var calendarSelectedDay by rememberSaveable { mutableStateOf<Long?>(null) }
     val context = LocalContext.current
     val pendingCount by remember(context) {
         (context.applicationContext as BudgetApplication).container.autoEntryRepository.observePendingCount()
@@ -215,7 +217,7 @@ fun MainTabScaffold(
                         if (it == MainTab.SETTINGS && selected != MainTab.SETTINGS) settingsPane = SettingsPane.Main
                         selectedOrdinal = it.ordinal
                     },
-                    onAdd = onNavigateAdd,
+                    onAdd = { onNavigateAdd(if (selected == MainTab.CALENDAR) calendarSelectedDay else null) },
                 )
             }
         },
@@ -284,6 +286,8 @@ fun MainTabScaffold(
                         repository = repository,
                         paydayDom = paydayDom,
                         listState = calendarListState,
+                        onTransactionClick = onNavigateEdit,
+                        onSelectedDayChange = { calendarSelectedDay = it },
                         modifier = Modifier.fillMaxSize(),
                     )
                 MainTab.STATS ->

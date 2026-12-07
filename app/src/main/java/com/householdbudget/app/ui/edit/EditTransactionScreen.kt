@@ -125,10 +125,11 @@ fun EditTransactionScreen(
     repository: BudgetRepository,
     transactionId: Long?,
     onClose: () -> Unit,
+    initialDate: LocalDate? = null,
 ) {
     val vm: EditTransactionViewModel =
         viewModel(
-            factory = EditTransactionViewModelFactory(repository, transactionId),
+            factory = EditTransactionViewModelFactory(repository, transactionId, initialDate),
             key = "${transactionId ?: "new"}",
         )
     val ui by vm.uiState.collectAsStateWithLifecycle()

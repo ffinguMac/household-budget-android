@@ -16,15 +16,20 @@ import androidx.navigation.navArgument
 import com.householdbudget.app.data.repository.BudgetRepository
 import com.householdbudget.app.ui.calendar.CalendarViewModel
 import com.householdbudget.app.ui.edit.EditTransactionScreen
+import java.time.LocalDate
 
 /** 라우트 문자열 정의와 조립을 한곳에 모은다. */
 private object BudgetRoutes {
     const val TABS = "tabs"
-    const val ADD = "add"
+    const val ARG_DAY = "day"
+    const val ADD_PATTERN = "add?$ARG_DAY={$ARG_DAY}"
     const val ARG_TRANSACTION_ID = "transactionId"
     const val EDIT_PATTERN = "edit/{$ARG_TRANSACTION_ID}"
 
     fun edit(transactionId: Long): String = "edit/$transactionId"
+
+    /** [epochDay] null = 오늘(편집기 기본값). */
+    fun add(epochDay: Long?): String = if (epochDay == null) "add" else "add?$ARG_DAY=$epochDay"
 }
 
 /** 거래 편집기 진입/이탈 전환 지속시간. */
@@ -50,7 +55,7 @@ fun BudgetNavHost(
                 budgetViewModel = budgetViewModel,
                 calendarViewModel = calendarViewModel,
                 repository = repository,
-                onNavigateAdd = { navController.navigate(BudgetRoutes.ADD) },
+                onNavigateAdd = { day -> navController.navigate(BudgetRoutes.add(day)) },
                 onNavigateEdit = { id -> navController.navigate(BudgetRoutes.edit(id)) },
                 // 편집 중에는 요청을 보류하고 사용자가 편집을 끝낸 뒤에만 검토 화면을 연다.
                 openPending = openPending && currentEntry?.destination?.route == BudgetRoutes.TABS,
@@ -58,7 +63,14 @@ fun BudgetNavHost(
             )
         }
         composable(
-            route = BudgetRoutes.ADD,
+            route = BudgetRoutes.ADD_PATTERN,
+            arguments =
+                listOf(
+                    navArgument(BudgetRoutes.ARG_DAY) {
+                        type = NavType.LongType
+                        defaultValue = Long.MIN_VALUE
+                    },
+                ),
             enterTransition = {
                 slideInVertically(animationSpec = tween(EDITOR_TRANSITION_MS)) { it } +
                     fadeIn(animationSpec = tween(EDITOR_TRANSITION_MS))
@@ -67,12 +79,14 @@ fun BudgetNavHost(
                 slideOutVertically(animationSpec = tween(EDITOR_TRANSITION_MS)) { it } +
                     fadeOut(animationSpec = tween(EDITOR_TRANSITION_MS))
             },
-        ) {
+        ) { entry ->
+            val day = entry.arguments?.getLong(BudgetRoutes.ARG_DAY) ?: Long.MIN_VALUE
             EditTransactionScreen(
                 budgetViewModel = budgetViewModel,
                 repository = repository,
                 transactionId = null,
                 onClose = { navController.popBackStack(BudgetRoutes.TABS, inclusive = false) },
+                initialDate = if (day == Long.MIN_VALUE) null else LocalDate.ofEpochDay(day),
             )
         }
         composable(
