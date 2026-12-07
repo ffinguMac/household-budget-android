@@ -4,6 +4,10 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -482,8 +486,9 @@ private fun FeedTopBar(
 }
 
 /**
- * 히어로: 남은 예산(또는 초과액·남은 돈) 하나를 크게.
- * 지난 기간이면 오른쪽 카운트다운 자리에 "오늘로" 칩. 하루 여유는 현재 기간이고 남았을 때만.
+ * 히어로: 옆으로 넘기는 카드 2장. 1장 = 이번 달 남은 돈(수입 − 지출 − 저축), 2장 = 예산(없으면 예산 정하기 안내).
+ * 오른쪽 위 점 2개가 지금 몇 번째 카드인지 보여 준다.
+ * 지난 기간이면 카운트다운 자리에 "오늘로" 칩. 하루 여유는 현재 기간이고 남았을 때만.
  */
 @Composable
 private fun FeedHeroCard(
@@ -496,134 +501,209 @@ private fun FeedHeroCard(
     onAmountsHiddenChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val pagerState = rememberPagerState(pageCount = { HERO_PAGE_COUNT })
+    HorizontalPager(
+        state = pagerState,
+        pageSpacing = Space.md,
+        // 보이는 카드만 재서 영역 높이가 지금 카드에 맞춰진다(넘기면 부드럽게 바뀐다).
+        verticalAlignment = Alignment.Top,
+        modifier = modifier.animateContentSize(tween(PERIOD_ENTER_MS)),
+    ) { page ->
+        val header: @Composable (String) -> Unit = { label ->
+            HeroHeader(
+                label = label,
+                summary = summary,
+                today = today,
+                page = page,
+                onResetPeriod = onResetPeriod,
+            )
+        }
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface,
+            border = cardBorder(),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(Space.xl).then(periodEnter),
+                verticalArrangement = Arrangement.spacedBy(Space.xs),
+            ) {
+                if (page == 0) {
+                    HeroLeftoverPage(summary, today, onAmountsHiddenChange, header)
+                } else {
+                    HeroBudgetPage(summary, monthlyBudgetMinor, today, onOpenBudget, onAmountsHiddenChange, header)
+                }
+            }
+        }
+    }
+}
+
+private const val HERO_PAGE_COUNT = 2
+
+/** 카드 머리줄: 이름표 · 월급까지 N일(지난 기간이면 "오늘로") · 쪽 점. */
+@Composable
+private fun HeroHeader(
+    label: String,
+    summary: HomeSummary,
+    today: LocalDate,
+    page: Int,
+    onResetPeriod: () -> Unit,
+) {
+    val period = summary.period
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        if (period.contains(today)) {
+            Text(
+                text = period.paydayCountdownLabel(today),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            Surface(
+                onClick = onResetPeriod,
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            ) {
+                Text(
+                    text = stringResource(R.string.ledger_back_to_today),
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(horizontal = Space.md, vertical = Space.xs),
+                )
+            }
+        }
+        val pageDescription = stringResource(R.string.feed_hero_page, page + 1, HERO_PAGE_COUNT)
+        Row(
+            modifier = Modifier.padding(start = Space.md).semantics { contentDescription = pageDescription },
+            horizontalArrangement = Arrangement.spacedBy(Space.xs),
+        ) {
+            repeat(HERO_PAGE_COUNT) { i ->
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (i == page) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                        ),
+                )
+            }
+        }
+    }
+}
+
+/** 1장: 이번 달 남은 돈 = 수입 − 지출 − 저축. */
+@Composable
+private fun HeroLeftoverPage(
+    summary: HomeSummary,
+    today: LocalDate,
+    onAmountsHiddenChange: (Boolean) -> Unit,
+    header: @Composable (String) -> Unit,
+) {
+    val isCurrent = summary.period.contains(today)
+    header(stringResource(if (isCurrent) R.string.feed_hero_no_budget_label else R.string.feed_hero_no_budget_label_past))
+    val amountsHidden = LocalAmountsHidden.current
+    // 0원에는 부호를 붙이지 않는다.
+    HeroAmountRow(
+        amount = viewedAmount(amountsHidden) { (if (summary.netMinor < 0) "−" else "") + abs(summary.netMinor).formatWon() },
+        suffix = null,
+        over = false,
+        onAmountsHiddenChange = onAmountsHiddenChange,
+    )
+}
+
+/** 2장: 예산에서 남은 돈(예산 − 지출 − 저축)과 막대. 예산이 없으면 예산 정하기 안내. */
+@Composable
+private fun HeroBudgetPage(
+    summary: HomeSummary,
+    monthlyBudgetMinor: Long?,
+    today: LocalDate,
+    onOpenBudget: () -> Unit,
+    onAmountsHiddenChange: (Boolean) -> Unit,
+    header: @Composable (String) -> Unit,
+) {
     val period = summary.period
     // 오프셋은 탭 즉시 바뀌고 데이터는 조금 뒤에 오므로, 보이는 부분은 데이터의 기간으로 가른다.
     val isCurrent = period.contains(today)
-    val daysRemaining = (period.endExclusive.toEpochDay() - today.toEpochDay()).coerceAtLeast(0L).toInt()
-    val status = monthlyBudgetMinor?.let { budgetStatus(it, summary.budgetUsedMinor, daysRemaining) }
-    val over = status != null && status.remainingMinor < 0
-    // 지난 기간에는 "이번 달"이라고 하지 않는다.
     fun pick(current: Int, past: Int) = if (isCurrent) current else past
-
-    val label: String
-    val amount: String
-    val amountsHidden = LocalAmountsHidden.current
-    val suffix: String?
-    when {
-        status == null -> {
-            label = stringResource(pick(R.string.feed_hero_no_budget_label, R.string.feed_hero_no_budget_label_past))
-            // 0원에는 부호를 붙이지 않는다.
-            amount = viewedAmount(amountsHidden) {
-                (if (summary.netMinor < 0) "−" else "") + abs(summary.netMinor).formatWon()
-            }
-            suffix = null
+    if (monthlyBudgetMinor == null) {
+        header(stringResource(R.string.feed_hero_budget_unset_label))
+        Text(
+            text = stringResource(R.string.feed_hero_budget_unset_body),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(top = Space.sm),
+        )
+        TextButton(onClick = onOpenBudget) {
+            Text(text = stringResource(R.string.feed_set_budget))
         }
-        status.remainingMinor < 0 -> {
-            label = stringResource(pick(R.string.feed_hero_over_label, R.string.feed_hero_over_label_past))
-            amount = (-status.remainingMinor).displayWon()
-            suffix = stringResource(R.string.feed_hero_over_suffix)
-        }
-        else -> {
-            label = stringResource(pick(R.string.feed_hero_left_label, R.string.feed_hero_left_label_past))
-            amount = status.remainingMinor.displayWon()
-            suffix = stringResource(R.string.feed_hero_left_suffix)
-        }
+        return
     }
+    val daysRemaining = (period.endExclusive.toEpochDay() - today.toEpochDay()).coerceAtLeast(0L).toInt()
+    val status = budgetStatus(monthlyBudgetMinor, summary.budgetUsedMinor, daysRemaining)
+    val over = status.remainingMinor < 0
+    if (over) {
+        header(stringResource(pick(R.string.feed_hero_over_label, R.string.feed_hero_over_label_past)))
+        HeroAmountRow((-status.remainingMinor).displayWon(), stringResource(R.string.feed_hero_over_suffix), true, onAmountsHiddenChange)
+    } else {
+        header(stringResource(pick(R.string.feed_hero_left_label, R.string.feed_hero_left_label_past)))
+        HeroAmountRow(status.remainingMinor.displayWon(), stringResource(R.string.feed_hero_left_suffix), false, onAmountsHiddenChange)
+    }
+    if (isCurrent && status.dailyAllowanceMinor > 0) {
+        Text(
+            text = stringResource(R.string.feed_hero_daily, status.dailyAllowanceMinor.displayWon()),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    BudgetProgressBar(
+        spentMinor = summary.budgetUsedMinor,
+        budgetMinor = monthlyBudgetMinor,
+        modifier = Modifier.padding(top = Space.md),
+    )
+}
 
-    Surface(
-        modifier = modifier,
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surface,
-        border = cardBorder(),
-    ) {
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .animateContentSize(tween(PERIOD_ENTER_MS))
-                    .padding(Space.xl)
-                    .then(periodEnter),
-            verticalArrangement = Arrangement.spacedBy(Space.xs),
+/** 큰 금액 + 뒤 말(남았어요/더 썼어요) + 금액 가리기 눈 버튼. */
+@Composable
+private fun HeroAmountRow(
+    amount: String,
+    suffix: String?,
+    over: Boolean,
+    onAmountsHiddenChange: (Boolean) -> Unit,
+) {
+    val amountsHidden = LocalAmountsHidden.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.Bottom) {
+            FitText(
+                text = amount,
+                style = MaterialTheme.typography.displaySmall,
+                color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
+            )
+            if (suffix != null) {
+                Text(
+                    text = suffix,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = Space.xs).alignByBaseline(),
+                )
+            }
+        }
+        IconToggleButton(
+            checked = amountsHidden,
+            onCheckedChange = onAmountsHiddenChange,
+            modifier = Modifier.size(48.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-                if (isCurrent) {
-                    Text(
-                        text = period.paydayCountdownLabel(today),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
-                    Surface(
-                        onClick = onResetPeriod,
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.ledger_back_to_today),
-                            style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.padding(horizontal = Space.md, vertical = Space.xs),
-                        )
-                    }
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.Bottom) {
-                    FitText(
-                        text = amount,
-                        style = MaterialTheme.typography.displaySmall,
-                        color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
-                    )
-                    if (suffix != null) {
-                        Text(
-                            text = suffix,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = Space.xs).alignByBaseline(),
-                        )
-                    }
-                }
-                IconToggleButton(
-                    checked = amountsHidden,
-                    onCheckedChange = onAmountsHiddenChange,
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(
-                        imageVector = if (amountsHidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                        contentDescription = stringResource(
-                            if (amountsHidden) R.string.feed_show_amounts else R.string.settings_hide_amounts_title,
-                        ),
-                    )
-                }
-            }
-            if (status != null && isCurrent && status.dailyAllowanceMinor > 0) {
-                Text(
-                    text = stringResource(R.string.feed_hero_daily, status.dailyAllowanceMinor.displayWon()),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (monthlyBudgetMinor != null) {
-                BudgetProgressBar(
-                    spentMinor = summary.budgetUsedMinor,
-                    budgetMinor = monthlyBudgetMinor,
-                    modifier = Modifier.padding(top = Space.md),
-                )
-            } else {
-                TextButton(onClick = onOpenBudget) {
-                    Text(text = stringResource(R.string.feed_set_budget))
-                }
-            }
+            Icon(
+                imageVector = if (amountsHidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                contentDescription = stringResource(
+                    if (amountsHidden) R.string.feed_show_amounts else R.string.settings_hide_amounts_title,
+                ),
+            )
         }
     }
 }
