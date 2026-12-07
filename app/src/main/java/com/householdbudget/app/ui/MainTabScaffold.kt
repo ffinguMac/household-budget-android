@@ -78,6 +78,7 @@ import com.householdbudget.app.ui.feed.FeedScreen
 import com.householdbudget.app.ui.settings.BackupScreen
 import com.householdbudget.app.ui.settings.BudgetSettingsScreen
 import com.householdbudget.app.ui.settings.CashReserveScreen
+import com.householdbudget.app.ui.settings.RecurringExpenseScreen
 import com.householdbudget.app.ui.settings.SettingsScreen
 import com.householdbudget.app.ui.stats.StatsScreen
 import kotlinx.coroutines.launch
@@ -120,6 +121,8 @@ private sealed interface SettingsPane {
     data object Cash : SettingsPane
 
     data object Backup : SettingsPane
+
+    data object Recurring : SettingsPane
 }
 
 /** 화면을 다시 만들어도(회전·잠금 해제) 열린 설정 화면을 지킨다. 파일 선택 결과가 그 화면에 돌아와야 한다. */
@@ -135,7 +138,7 @@ private val SettingsPaneSaver =
             saved.removePrefix("detail:").toLongOrNull()?.takeIf { saved.startsWith("detail:") }?.let { SettingsPane.ArchiveDetail(it) }
                 ?: listOf(
                     SettingsPane.Main, SettingsPane.Archive, SettingsPane.Budget, SettingsPane.AutoEntry,
-                    SettingsPane.Pending, SettingsPane.Cash, SettingsPane.Backup,
+                    SettingsPane.Pending, SettingsPane.Cash, SettingsPane.Backup, SettingsPane.Recurring,
                 ).firstOrNull { it::class.simpleName == saved }
                 ?: SettingsPane.Main
         },
@@ -332,6 +335,7 @@ fun MainTabScaffold(
                                     openedFromFeed = false
                                     settingsPane = SettingsPane.Cash
                                 },
+                                onOpenRecurring = { settingsPane = SettingsPane.Recurring },
                                 onOpenBackup = { settingsPane = SettingsPane.Backup },
                                 modifier = Modifier.fillMaxSize(),
                             )
@@ -378,6 +382,13 @@ fun MainTabScaffold(
                             CashReserveScreen(
                                 repository = repository,
                                 onBack = leaveCash,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        SettingsPane.Recurring ->
+                            RecurringExpenseScreen(
+                                repository = repository,
+                                budgetViewModel = budgetViewModel,
+                                onBack = { settingsPane = SettingsPane.Main },
                                 modifier = Modifier.fillMaxSize(),
                             )
                         SettingsPane.Backup ->

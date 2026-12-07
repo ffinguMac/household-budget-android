@@ -500,7 +500,7 @@ private fun FeedHeroCard(
     // 오프셋은 탭 즉시 바뀌고 데이터는 조금 뒤에 오므로, 보이는 부분은 데이터의 기간으로 가른다.
     val isCurrent = period.contains(today)
     val daysRemaining = (period.endExclusive.toEpochDay() - today.toEpochDay()).coerceAtLeast(0L).toInt()
-    val status = monthlyBudgetMinor?.let { budgetStatus(it, summary.totalExpenseMinor, daysRemaining) }
+    val status = monthlyBudgetMinor?.let { budgetStatus(it, summary.budgetUsedMinor, daysRemaining) }
     val over = status != null && status.remainingMinor < 0
     // 지난 기간에는 "이번 달"이라고 하지 않는다.
     fun pick(current: Int, past: Int) = if (isCurrent) current else past
@@ -615,7 +615,7 @@ private fun FeedHeroCard(
             }
             if (monthlyBudgetMinor != null) {
                 BudgetProgressBar(
-                    spentMinor = summary.totalExpenseMinor,
+                    spentMinor = summary.budgetUsedMinor,
                     budgetMinor = monthlyBudgetMinor,
                     modifier = Modifier.padding(top = Space.md),
                 )

@@ -10,6 +10,7 @@ import com.householdbudget.app.data.local.entity.ArchivedPeriodEntity
 import com.householdbudget.app.data.local.entity.CashEntryEntity
 import com.householdbudget.app.data.local.entity.CategoryBudgetEntity
 import com.householdbudget.app.data.local.entity.CategoryEntity
+import com.householdbudget.app.data.local.entity.RecurringExpenseEntity
 import com.householdbudget.app.data.local.entity.TransactionEntity
 import com.householdbudget.app.data.local.entity.TransactionSource
 import com.householdbudget.app.data.local.model.DayTotalRow
@@ -20,6 +21,8 @@ import com.householdbudget.app.domain.CategoryKind
 import com.householdbudget.app.domain.PeriodResolver
 import com.householdbudget.app.domain.category.CustomCategories
 import com.householdbudget.app.domain.category.FixedCategories
+import com.householdbudget.app.domain.recurring.RecurringSchedule
+import java.time.YearMonth
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -310,6 +313,93 @@ class BudgetRepository(
         return memo.trim().takeIf { it.length <= MAX_CASH_MEMO }
     }
 
+    // ── 고정지출: 매달 정한 날에 직접 입력(MANUAL) 거래를 만든다. 그래서 같은 날·같은 금액 알림은 DUP_MANUAL로 확인 필요에 간다. ──
+
+    fun observeRecurringExpenses(): Flow<List<RecurringExpenseEntity>> = database.recurringExpenseDao().observeAll()
+
+    /** [id] null = 새로 추가. [remainingMonths] null = 끝 없음. 저장한 뒤 오늘 기록할 것이 있으면 바로 기록한다. */
+    suspend fun saveRecurringExpense(
+        id: Long?,
+        name: String,
+        amountMinor: Long,
+        categoryId: Long,
+        dayOfMonth: Int,
+        remainingMonths: Int?,
+    ): RecurringResult {
+        val cleanName = name.trim()
+        if (cleanName.isEmpty() || cleanName.length > MAX_RECURRING_NAME || amountMinor !in 1..MAX_CASH_MINOR ||
+            dayOfMonth !in 1..31 || (remainingMonths != null && remainingMonths !in 1..MAX_RECURRING_MONTHS)
+        ) {
+            return RecurringResult.INVALID
+        }
+        val saved = database.withTransaction {
+            val category = categoryDao.getById(categoryId)
+            if (category?.parentId == null || category.kind != CategoryKind.EXPENSE.storage) return@withTransaction false
+            val dao = database.recurringExpenseDao()
+            val today = today.value
+            if (id == null) {
+                dao.insert(
+                    RecurringExpenseEntity(
+                        name = cleanName, amountMinor = amountMinor, categoryId = categoryId, dayOfMonth = dayOfMonth,
+                        nextEpochDay = RecurringSchedule.firstDue(dayOfMonth, today).toEpochDay(), remainingMonths = remainingMonths,
+                    ),
+                )
+            } else {
+                val old = dao.getById(id) ?: return@withTransaction false
+                // 날을 바꾸면 아직 기록하지 않은 달(old.next의 달) 안에서 다시 고른다. 이미 기록한 달은 건너뛴다.
+                val next =
+                    if (old.dayOfMonth == dayOfMonth) old.nextEpochDay
+                    else RecurringSchedule.firstDue(
+                        dayOfMonth,
+                        maxOf(today, YearMonth.from(LocalDate.ofEpochDay(old.nextEpochDay)).atDay(1)),
+                    ).toEpochDay()
+                dao.update(
+                    old.copy(
+                        name = cleanName, amountMinor = amountMinor, categoryId = categoryId, dayOfMonth = dayOfMonth,
+                        nextEpochDay = next, remainingMonths = remainingMonths,
+                    ),
+                )
+            }
+            true
+        }
+        if (!saved) return RecurringResult.INVALID
+        recordDueRecurringExpenses()
+        return RecurringResult.SAVED
+    }
+
+    /** 앞으로의 기록만 멈춘다. 이미 만든 거래는 그대로 둔다. */
+    suspend fun deleteRecurringExpense(id: Long) =
+        database.withTransaction {
+            val dao = database.recurringExpenseDao()
+            dao.getById(id)?.let { dao.delete(it) }
+        }
+
+    /** 오늘까지 기록할 고정지출을 거래로 넣는다(빠진 달 포함). 넣은 거래 수. 앱 시작·하루 정리·저장 때 부른다. */
+    suspend fun recordDueRecurringExpenses(): Int {
+        refreshToday()
+        val today = today.value
+        return database.withTransaction {
+            val dao = database.recurringExpenseDao()
+            var inserted = 0
+            dao.all().forEach { rule ->
+                val due = RecurringSchedule.due(rule.dayOfMonth, LocalDate.ofEpochDay(rule.nextEpochDay), rule.remainingMonths, today)
+                if (due.dates.isEmpty()) return@forEach
+                val kind = categoryDao.getById(rule.categoryId)?.kind ?: return@forEach
+                due.dates.forEach { day ->
+                    transactionDao.insert(
+                        TransactionEntity(
+                            occurredEpochDay = day.toEpochDay(), amountMinor = rule.amountMinor, kind = kind,
+                            categoryId = rule.categoryId, memo = rule.name, source = TransactionSource.MANUAL,
+                        ),
+                    )
+                }
+                inserted += due.dates.size
+                dao.update(rule.copy(nextEpochDay = due.next.toEpochDay(), remainingMonths = due.remaining))
+            }
+            inserted
+        }
+    }
+
     private fun kindOf(c: CategoryEntity): CategoryKind = CategoryKind.fromStorage(c.kind)
 
     /** 직접 추가 세부 판정은 이 함수 한 곳에서만 한다. */
@@ -377,6 +467,7 @@ class BudgetRepository(
             }
             transactionDao.moveCategory(id, targetId)
             database.merchantRuleDao().repointCategory(id, targetId)
+            database.recurringExpenseDao().repointCategory(id, targetId)
             categoryDao.deleteById(id)
             target
         }
@@ -411,12 +502,19 @@ data class HomeSummary(
     val totalSavingsMinor: Long =
         transactions.filter { it.kind == CategoryKind.SAVINGS.storage }.sumOf { it.amountMinor }
 
+    /** 예산에서 빠지는 돈 = 지출 + 저축. */
+    val budgetUsedMinor: Long = totalExpenseMinor + totalSavingsMinor
+
     /** 순잉여 = 수입 − 지출 − 저축. */
     val netMinor: Long = totalIncomeMinor - totalExpenseMinor - totalSavingsMinor
 }
 
 const val MAX_CASH_MINOR = 999_999_999_999L
 const val MAX_CASH_MEMO = 30
+const val MAX_RECURRING_NAME = 30
+const val MAX_RECURRING_MONTHS = 600
+
+enum class RecurringResult { SAVED, INVALID }
 
 enum class CashResult { SAVED, OVERDRAWN, INVALID }
 

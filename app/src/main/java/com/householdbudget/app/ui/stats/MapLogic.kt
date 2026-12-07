@@ -68,13 +68,15 @@ internal fun buildMapRows(parents: List<ParentSpend>): List<MapRow> {
     }
 }
 
-internal enum class TileTier { BIG, MID, SMALL }
-
-/** 간격을 빼기 전 타일 크기 기준. */
-internal fun tileTier(widthDp: Float, heightDp: Float): TileTier = when {
-    widthDp >= 80f && heightDp >= 64f -> TileTier.BIG
-    widthDp >= 54f && heightDp >= 40f -> TileTier.MID
-    else -> TileTier.SMALL
+/** 12시 방향에서 시계 방향으로 잰 [angleDeg](0~360)에 놓인 조각 번호. 조각 크기는 [amounts] 비율. */
+internal fun pieSliceAt(amounts: List<Long>, angleDeg: Float): Int? {
+    val total = amounts.sum().takeIf { it > 0 } ?: return null
+    var end = 0f
+    amounts.forEachIndexed { i, amount ->
+        end += amount * 360f / total
+        if (angleDeg < end) return i
+    }
+    return amounts.lastIndex
 }
 
 /** 기간 시작 후 [elapsedDays]일째까지의 지출 합("지난달 이맘때" 비교용). */

@@ -460,7 +460,7 @@ private fun DoneContent(
                 )
             }
             budget?.takeIf { it > 0 }?.let { b ->
-                val remaining = budgetStatus(b, summary.totalExpenseMinor, days).remainingMinor
+                val remaining = budgetStatus(b, summary.budgetUsedMinor, days).remainingMinor
                 Spacer(Modifier.height(Space.lg))
                 Text(
                     stringResource(R.string.auto_pending_done_remaining),

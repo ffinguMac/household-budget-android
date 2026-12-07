@@ -462,7 +462,7 @@ private fun SummaryCard(
                 color = MaterialTheme.colorScheme.onSurface,
             )
             if (budgetMinor != null && budgetMinor > 0L) {
-                val status = budgetStatus(budgetMinor, stats.expenseMinor, daysRemaining = 1)
+                val status = budgetStatus(budgetMinor, stats.expenseMinor + stats.savingsMinor, daysRemaining = 1)
                 val over = status.remainingMinor < 0
                 FitText(
                     text =
@@ -673,10 +673,10 @@ private fun CategoryCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     } else {
-                        MoneyMap(
+                        CategoryPie(
                             rows = mapRows,
-                            onTileClick = onParentClick,
-                            modifier = Modifier.fillMaxWidth().height(230.dp),
+                            onSliceClick = onParentClick,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
                 }

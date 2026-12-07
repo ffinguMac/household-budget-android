@@ -22,6 +22,7 @@ class DailyMaintenanceWorker(
         return try {
             val app = applicationContext as? BudgetApplication ?: return Result.failure()
             app.container.budgetRepository.tryArchiveCompletedPeriods()
+            app.container.budgetRepository.recordDueRecurringExpenses()
             app.container.autoEntryRepository.purgeOldLogs()
             // 알림 실패로 정리 작업을 다시 돌리지 않는다. 취소는 그대로 올린다.
             try {

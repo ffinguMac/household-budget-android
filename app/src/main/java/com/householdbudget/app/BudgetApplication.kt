@@ -25,6 +25,9 @@ class BudgetApplication : Application() {
             }
         }
         applicationScope.launch {
+            runCatching { container.budgetRepository.recordDueRecurringExpenses() }
+        }
+        applicationScope.launch {
             runCatching {
                 val prefs = container.userPreferencesRepository
                 container.autoEntryRepository.cleanLegacyLabelsOnce(prefs::isLegacyLabelCleanupDone, prefs::markLegacyLabelCleanupDone)
