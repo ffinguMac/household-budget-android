@@ -33,6 +33,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
@@ -79,6 +80,8 @@ fun CalendarScreen(
     viewModel: CalendarViewModel,
     repository: BudgetRepository,
     paydayDom: Int,
+    onTransactionClick: (Long) -> Unit,
+    onSelectedDayChange: (Long?) -> Unit,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
 ) {
@@ -122,6 +125,9 @@ fun CalendarScreen(
             var selectedEpochDay by rememberSaveable(p.startInclusive) {
                 mutableLongStateOf(if (p.contains(today)) today.toEpochDay() else Long.MIN_VALUE)
             }
+            LaunchedEffect(selectedEpochDay) {
+                onSelectedDayChange(selectedEpochDay.takeIf { it != Long.MIN_VALUE })
+            }
             Column {
                 CalendarGrid(
                     period = p,
@@ -135,6 +141,7 @@ fun CalendarScreen(
                         day = LocalDate.ofEpochDay(selectedEpochDay),
                         today = today,
                         repository = repository,
+                        onTransactionClick = onTransactionClick,
                     )
                 }
             }
@@ -351,6 +358,7 @@ private fun DayDetailSection(
     day: LocalDate,
     today: LocalDate,
     repository: BudgetRepository,
+    onTransactionClick: (Long) -> Unit,
 ) {
     val epoch = day.toEpochDay()
     val txs by remember(repository, epoch) { repository.observeTransactionsOnDay(epoch) }
@@ -412,6 +420,7 @@ private fun DayDetailSection(
                             memo = row.memo,
                             amountMinor = row.amountMinor,
                             kind = CategoryKind.fromStorage(row.kind),
+                            onClick = { onTransactionClick(row.id) },
                         )
                     }
                 }

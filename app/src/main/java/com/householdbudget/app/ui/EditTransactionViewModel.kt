@@ -42,11 +42,14 @@ data class EditTransactionUiState(
 class EditTransactionViewModel(
     private val repository: BudgetRepository,
     private val transactionId: Long?,
+    initialDate: LocalDate? = null,
 ) : ViewModel() {
 
     private val zone = ZoneId.of("Asia/Seoul")
 
-    private val _uiState = MutableStateFlow(EditTransactionUiState())
+    private val _uiState = MutableStateFlow(
+        if (initialDate != null) EditTransactionUiState(date = initialDate) else EditTransactionUiState(),
+    )
     val uiState: StateFlow<EditTransactionUiState> = _uiState.asStateFlow()
 
     /** 수정 모드에서 로드 직후 상태 스냅샷 (변경 여부 판단용). */
@@ -239,11 +242,12 @@ class EditTransactionViewModel(
 class EditTransactionViewModelFactory(
     private val repository: BudgetRepository,
     private val transactionId: Long?,
+    private val initialDate: LocalDate? = null,
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T {
         if (modelClass.isAssignableFrom(EditTransactionViewModel::class.java)) {
-            return EditTransactionViewModel(repository, transactionId) as T
+            return EditTransactionViewModel(repository, transactionId, initialDate) as T
         }
         throw IllegalArgumentException("Unknown ViewModel: $modelClass")
     }
