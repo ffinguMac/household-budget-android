@@ -86,6 +86,11 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.6")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.6")
     implementation("androidx.work:work-runtime-ktx:2.9.1")
+    implementation("com.google.android.play:app-update:2.1.0")
+    constraints {
+        // app-update가 끌어오는 fragment 1.0.0은 ActivityResult API와 맞지 않는다(lint InvalidFragmentVersionForActivityResult).
+        implementation("androidx.fragment:fragment:1.8.5")
+    }
 
     val composeBom = platform("androidx.compose:compose-bom:2024.10.01")
     implementation(composeBom)

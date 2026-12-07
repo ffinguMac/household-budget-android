@@ -7,6 +7,20 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import com.google.android.play.core.appupdate.AppUpdateManagerFactory
+import com.householdbudget.app.ui.theme.Space
+import com.householdbudget.app.update.InAppUpdater
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -29,6 +43,11 @@ class MainActivity : ComponentActivity() {
     /** 리마인더 알림으로 열렸으면 true. "확인 필요" 화면으로 옮긴 뒤 false 로 되돌린다(1회성). */
     private val openPending = mutableStateOf(false)
 
+    private val updater by lazy { InAppUpdater(AppUpdateManagerFactory.create(this)) }
+
+    // 결과는 쓰지 않는다. 받기를 거절하면 다음에 앱을 열 때 다시 묻는다.
+    private val updateLauncher = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {}
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) {
@@ -41,6 +60,7 @@ class MainActivity : ComponentActivity() {
         // shortcut: 첫 읽기를 막고 기다린다(수 ms). 느려지면 스플래시로 옮긴다
         val initialDark = runBlocking { preferences.darkTheme.first() }
         applySystemBars(initialDark)
+        updater.start(updateLauncher, ask = savedInstanceState == null)
         setContent {
             val dark by preferences.darkTheme.collectAsStateWithLifecycle(initialDark)
             // 저장된 설정을 읽기 전에는 금액을 먼저 노출하지 않는다.
@@ -65,6 +85,7 @@ class MainActivity : ComponentActivity() {
                         openPending = openPending.value,
                         onOpenPendingHandled = { openPending.value = false },
                     )
+                    if (updater.downloaded) UpdateReadyBar(onRestart = updater::completeUpdate)
                 }
             }
         }
@@ -101,6 +122,12 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // shortcut: 앱을 켠 채 자정을 넘기면 다음 복귀 때 갱신된다, 자정 틱이 필요해지면 추가
         (application as BudgetApplication).container.budgetRepository.refreshToday()
+        updater.checkDownloaded()
+    }
+
+    override fun onDestroy() {
+        updater.stop()
+        super.onDestroy()
     }
 
     companion object {
@@ -124,4 +151,14 @@ private fun BudgetApp(
         openPending = openPending,
         onOpenPendingHandled = onOpenPendingHandled,
     )
+}
+
+/** 새 버전을 다 받았을 때 화면 위에 띄우는 줄. [다시 시작]을 누르면 설치하고 앱을 다시 연다. */
+@Composable
+private fun UpdateReadyBar(onRestart: () -> Unit) {
+    Box(modifier = Modifier.fillMaxSize().statusBarsPadding().padding(Space.md), contentAlignment = Alignment.TopCenter) {
+        Snackbar(
+            action = { TextButton(onClick = onRestart) { Text(stringResource(R.string.update_restart)) } },
+        ) { Text(stringResource(R.string.update_downloaded)) }
+    }
 }
