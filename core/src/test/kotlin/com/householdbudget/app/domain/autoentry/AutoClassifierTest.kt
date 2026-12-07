@@ -72,4 +72,23 @@ class AutoClassifierTest {
         val tree = FixedCategories.TREE.flatMap { p -> p.children.map { CategoryPath(p.kind, p.name, it) } }.toSet()
         paths.forEach { assertTrue("missing in TREE: $it", it in tree) }
     }
+
+    // 케이뱅크 실제 알림(택시 가승인 → 실제 승인 → 가승인 취소 → 환불 입금). 실제 승인 한 건만 기록돼야 한다.
+    @Test fun taxiPreAuthorization_onlyFinalApprovalIsRecorded() {
+        fun decide(title: String, body: String): Decision {
+            val parsed = NotificationParsers.parse(KBANK, title, body)!!
+            return AutoClassifier.classify(parsed, "$title\n$body", KBANK, setOf(KBANK), null)
+        }
+        assertEquals(Decision.Ignore, decide("승인 5,300원", "티머니 onda_가승인"))
+        assertEquals(path(EXPENSE, "교통", "대중교통"), decide("승인 5,600원", "티머니 onda(법인)_3"))
+        assertEquals(Decision.Ignore, decide("승인취소 5,300원", "티머니 onda_가승인"))
+        assertEquals(Decision.Ignore, decide("입금 5,300원", "티머니 onda_가승인 | 듀얼K입출금통장"))
+    }
+
+    // 배운 규칙이 있어도 가승인은 기록하지 않는다.
+    @Test fun preAuthorization_beatsLearnedRule() =
+        assertEquals(Decision.Ignore, c(5300, IN, "티머니 onda_가승인", "입금 5,300원\n티머니 onda_가승인", learned = LearnedRule(77)))
+
+    @Test fun additionalApproval_isNotPreAuthorization() =
+        assertEquals(path(EXPENSE, "교통", "택시"), c(3000, OUT, "카카오T 택시", "추가승인 3,000원 카카오T 택시"))
 }

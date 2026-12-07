@@ -36,6 +36,9 @@ object AutoClassifier {
     // 이자카야, 발신자 이자영 같은 이름을 이자 수입으로 오인하지 않게 한다.
     private val INTEREST = Regex("이자(?![가-힣])")
 
+    // "추가승인"의 가승인은 가승인이 아니다.
+    private val PRE_AUTH = Regex("(?<!추)가승인")
+
     // 스마트스토어·스마트로 같은 가맹점이 마트로 잡히지 않게 한다.
     private val MART = Regex("(?<!스)마트")
 
@@ -49,6 +52,9 @@ object AutoClassifier {
         watchedPackages: Set<String>,
         learned: LearnedRule?,
     ): Decision {
+        // 가승인(택시·주유소의 임시 결제)은 곧 취소·환불되고 실제 금액이 따로 승인된다.
+        // 가승인·그 취소·환불 입금을 모두 건너뛰어야 실제 승인 한 건만 남는다. 건너뛴 항목에서 되살릴 수 있다.
+        if (PRE_AUTH.containsMatchIn(fullText)) return Decision.Ignore
         // 사람에게 오간 돈은 배운 규칙보다 먼저 본다. 예전에 배운 사람 이름 규칙도 여기서 무시된다.
         if (PersonName.looksLikePerson(parsed.merchant, parsed.direction, fullText)) {
             return Decision.NeedsReview(ReviewReason.PERSON_TRANSFER)
