@@ -110,6 +110,12 @@ class UserPreferencesRepository(context: Context) {
     }
 
     /** 예전 가맹점 이름표 정리를 마쳤는지(설치마다 한 번). */
+    suspend fun isFirstRunSetupDone(): Boolean = dataStore.data.first()[FIRST_RUN_SETUP_DONE] ?: false
+
+    suspend fun setFirstRunSetupDone(done: Boolean) {
+        dataStore.edit { it[FIRST_RUN_SETUP_DONE] = done }
+    }
+
     suspend fun isLegacyLabelCleanupDone(): Boolean = dataStore.data.first()[LEGACY_LABEL_CLEANUP_DONE] ?: false
 
     suspend fun markLegacyLabelCleanupDone() {
@@ -182,6 +188,7 @@ class UserPreferencesRepository(context: Context) {
         private val AMOUNTS_HIDDEN = booleanPreferencesKey("amounts_hidden")
         private val DARK_THEME = booleanPreferencesKey("dark_theme")
         private val LEGACY_LABEL_CLEANUP_DONE = booleanPreferencesKey("legacy_label_cleanup_done")
+        private val FIRST_RUN_SETUP_DONE = booleanPreferencesKey("first_run_setup_done")
         private val AUTO_SETUP_AT = longPreferencesKey("auto_entry_setup_at_ms")
         private val QUIET_DISMISSED_AT = longPreferencesKey("auto_entry_quiet_dismissed_at_ms")
         private val HEALTH_NUDGED_AT = longPreferencesKey("auto_entry_health_nudged_at_ms")

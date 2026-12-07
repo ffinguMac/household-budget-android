@@ -70,6 +70,7 @@ import com.householdbudget.app.data.export.CsvExporter
 import com.householdbudget.app.data.work.ReminderScheduler
 import com.householdbudget.app.domain.PeriodResolver
 import com.householdbudget.app.ui.BudgetViewModel
+import com.householdbudget.app.ui.components.PaydayGrid
 import com.householdbudget.app.ui.components.AppTopBar
 import com.householdbudget.app.ui.components.FabContentBottomPadding
 import com.householdbudget.app.ui.components.ScreenHorizontalPadding
@@ -402,50 +403,20 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Column {
-                    (1..31).chunked(7).forEach { rowDays ->
-                        Row(modifier = Modifier.fillMaxWidth()) {
-                            rowDays.forEach { day ->
-                                val selected = payday == day
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .clickable {
-                                            if (day != payday) {
-                                                budgetViewModel.setPaydayDom(day)
-                                                Toast.makeText(
-                                                    context,
-                                                    context.getString(R.string.settings_payday_changed, day),
-                                                    Toast.LENGTH_SHORT,
-                                                ).show()
-                                            }
-                                            showPaydaySheet = false
-                                        },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(44.dp)
-                                            .clip(CircleShape)
-                                            .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(
-                                            text = day.toString(),
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            color = if (selected) MaterialTheme.colorScheme.onPrimary
-                                            else MaterialTheme.colorScheme.onSurface,
-                                        )
-                                    }
-                                }
-                            }
-                            repeat(7 - rowDays.size) {
-                                Spacer(Modifier.weight(1f).height(48.dp))
-                            }
+                PaydayGrid(
+                    selected = payday,
+                    onSelect = { day ->
+                        if (day != payday) {
+                            budgetViewModel.setPaydayDom(day)
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.settings_payday_changed, day),
+                                Toast.LENGTH_SHORT,
+                            ).show()
                         }
-                    }
-                }
+                        showPaydaySheet = false
+                    },
+                )
             }
         }
     }

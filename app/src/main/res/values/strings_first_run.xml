@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 처음 설치했을 때 한 번 뜨는 안내 -->
+    <string name="first_run_step">%1$d / 2</string>
+    <string name="first_run_payday_title">월급 받는 날이 언제예요?</string>
+    <string name="first_run_next">다음</string>
+    <string name="first_run_auto_title">은행 알림으로 자동 기록할까요?</string>
+    <string name="first_run_auto_body">카드·은행 결제 알림을 읽어서 가계부에 바로 적어 드려요. 알림 접근을 허용해야 해요.\n\n나중에 설정 → 자동 기록에서 언제든 켤 수 있어요.</string>
+    <string name="first_run_auto_allow">허용하러 가기</string>
+    <string name="first_run_auto_later">나중에 할게요</string>
+</resources>

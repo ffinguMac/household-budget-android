@@ -74,6 +74,18 @@ class BudgetRepository(
                     .map { rows -> HomeSummary(period = period, transactions = rows) }
             }
 
+    /** 처음 설치한 사람에게만 true. 거래가 이미 있으면(업데이트한 사용자) 끝난 것으로 기록하고 false. */
+    suspend fun needsFirstRunSetup(): Boolean {
+        if (userPreferencesRepository.isFirstRunSetupDone()) return false
+        if (transactionDao.countBetween(Long.MIN_VALUE, Long.MAX_VALUE) > 0) {
+            userPreferencesRepository.setFirstRunSetupDone(true)
+            return false
+        }
+        return true
+    }
+
+    suspend fun finishFirstRunSetup() = userPreferencesRepository.setFirstRunSetupDone(true)
+
     /** 월 총 예산 (minor). null = 미설정. */
     val monthlyBudgetMinor: Flow<Long?> = userPreferencesRepository.monthlyBudgetMinor
 

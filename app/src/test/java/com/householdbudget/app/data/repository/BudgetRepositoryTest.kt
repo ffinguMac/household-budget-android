@@ -86,6 +86,20 @@ class BudgetRepositoryTest {
         assertEquals(5_000L, s.totalExpenseMinor); assertEquals(-5_000L, s.netMinor)
     }
 
+    @Test fun firstRunSetup_showsOnlyForFreshInstall() = runBlocking {
+        UserPreferencesRepository(context).setFirstRunSetupDone(false) // 설정 저장소는 테스트끼리 공유된다
+        assertEquals(true, repo.needsFirstRunSetup())
+        repo.finishFirstRunSetup()
+        assertEquals(false, repo.needsFirstRunSetup())
+    }
+
+    @Test fun firstRunSetup_skippedForExistingUser() = runBlocking {
+        UserPreferencesRepository(context).setFirstRunSetupDone(false)
+        tx(S + 1, 5_000, "EXPENSE")
+        assertEquals(false, repo.needsFirstRunSetup())
+        assertEquals(true, UserPreferencesRepository(context).isFirstRunSetupDone())
+    }
+
     private companion object {
         val S = LocalDate.of(2026, 9, 23).toEpochDay()
         val E = LocalDate.of(2026, 10, 23).toEpochDay()
