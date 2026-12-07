@@ -49,6 +49,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -80,6 +81,7 @@ import com.householdbudget.app.ui.settings.CashReserveScreen
 import com.householdbudget.app.ui.settings.RecurringExpenseScreen
 import com.householdbudget.app.ui.settings.SettingsScreen
 import com.householdbudget.app.ui.stats.StatsScreen
+import kotlinx.coroutines.launch
 
 /** 탭 전환 크로스페이드/슬라이드 지속시간. 짧고 절제된 토스 느낌. */
 private const val TAB_TRANSITION_MS = 200
@@ -179,6 +181,21 @@ fun MainTabScaffold(
     }
     val leaveBudget = {
         if (openedFromFeed) selectedOrdinal = MainTab.FEED.ordinal else settingsPane = SettingsPane.Main
+    }
+
+    // 처음 설치했을 때만 월급날·자동 기록 안내를 띄운다. 확인이 끝나기 전에는 띄우지 않는다(null).
+    var showFirstRun by remember { mutableStateOf<Boolean?>(null) }
+    val firstRunScope = rememberCoroutineScope()
+    LaunchedEffect(repository) { showFirstRun = repository.needsFirstRunSetup() }
+    if (showFirstRun == true) {
+        FirstRunSetupDialog(
+            initialPayday = paydayDom,
+            onPaydayChosen = budgetViewModel::setPaydayDom,
+            onFinish = {
+                showFirstRun = false
+                firstRunScope.launch { repository.finishFirstRunSetup() }
+            },
+        )
     }
 
     // 탭 콘텐츠는 AnimatedContent 로 교체되며 컴포지션에서 빠지므로,
