@@ -81,12 +81,14 @@ class MapLogicTest {
         assertTrue(buildMapRows(emptyList()).isEmpty())
     }
 
-    @Test fun tileTier_thresholds() {
-        assertEquals(TileTier.BIG, tileTier(80f, 64f))
-        assertEquals(TileTier.MID, tileTier(79.9f, 64f))
-        assertEquals(TileTier.MID, tileTier(54f, 40f))
-        assertEquals(TileTier.SMALL, tileTier(53.9f, 40f))
-        assertEquals(TileTier.SMALL, tileTier(200f, 39.9f))
+    // 조각은 12시 방향에서 시계 방향으로 금액 비율만큼 놓인다. 75%·25%면 경계는 270°.
+    @Test fun pieSliceAt_findsSliceByClockwiseAngleFromTop() {
+        val amounts = listOf(300L, 100L)
+        assertEquals(0, pieSliceAt(amounts, 0f))
+        assertEquals(0, pieSliceAt(amounts, 269.9f))
+        assertEquals(1, pieSliceAt(amounts, 270f))
+        assertEquals(1, pieSliceAt(amounts, 359.9f))
+        assertEquals(null, pieSliceAt(emptyList(), 10f))
     }
 
     private fun row(day: Long, amount: Long, kind: String) =

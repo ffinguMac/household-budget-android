@@ -673,10 +673,10 @@ private fun CategoryCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     } else {
-                        MoneyMap(
+                        CategoryPie(
                             rows = mapRows,
-                            onTileClick = onParentClick,
-                            modifier = Modifier.fillMaxWidth().height(230.dp),
+                            onSliceClick = onParentClick,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
                 }

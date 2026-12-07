@@ -4,7 +4,7 @@
     <string name="stats_title">%1$d월</string>
     <string name="stats_title_plain">통계</string>
     <string name="stats_mode_report">목록</string>
-    <string name="stats_mode_map">맵</string>
+    <string name="stats_mode_map">그래프</string>
 
     <!-- 요약 카드 -->
     <string name="stats_summary_label">이번 달 쓴 돈</string>
@@ -41,7 +41,7 @@
     <string name="stats_map_overspent">초과 지출</string>
     <string name="stats_map_savings">저축</string>
     <string name="stats_map_empty_title">이번 달 거래가 아직 없어요</string>
-    <string name="stats_map_empty_desc">거래를 기록하면 돈의 흐름을 맵으로 보여드려요.</string>
+    <string name="stats_map_empty_desc">거래를 기록하면 어디에 썼는지 그래프로 보여드려요.</string>
 
     <!-- 상세 바텀시트 -->
     <string name="stats_sheet_total">%1$d건 · %2$s</string>
