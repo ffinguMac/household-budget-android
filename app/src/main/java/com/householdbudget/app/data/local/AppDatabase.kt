@@ -9,6 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.householdbudget.app.data.local.dao.ArchivedPeriodDao
 import com.householdbudget.app.data.local.dao.AutoEntryDao
 import com.householdbudget.app.data.local.dao.CashEntryDao
+import com.householdbudget.app.data.local.dao.RecurringExpenseDao
 import com.householdbudget.app.data.local.dao.CategoryBudgetDao
 import com.householdbudget.app.data.local.dao.MerchantRuleDao
 import com.householdbudget.app.data.local.dao.NotificationLogDao
@@ -21,6 +22,7 @@ import com.householdbudget.app.data.local.entity.CashEntryEntity
 import com.householdbudget.app.data.local.entity.CategoryEntity
 import com.householdbudget.app.data.local.entity.MerchantRuleEntity
 import com.householdbudget.app.data.local.entity.NotificationLogEntity
+import com.householdbudget.app.data.local.entity.RecurringExpenseEntity
 import com.householdbudget.app.data.local.entity.TransactionEntity
 import com.householdbudget.app.domain.category.FixedCategories
 import kotlinx.coroutines.Dispatchers
@@ -37,14 +39,17 @@ import kotlinx.coroutines.runBlocking
             AutoEntryEntity::class,
             MerchantRuleEntity::class,
             CashEntryEntity::class,
+            RecurringExpenseEntity::class,
         ],
-    version = 9,
+    version = 10,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun categoryDao(): CategoryDao
 
     abstract fun cashEntryDao(): CashEntryDao
+
+    abstract fun recurringExpenseDao(): RecurringExpenseDao
 
     abstract fun transactionDao(): TransactionDao
 
@@ -358,10 +363,27 @@ abstract class AppDatabase : RoomDatabase() {
                 }
             }
 
+        /** v9 → v10: 고정지출 테이블. 기존 테이블은 건드리지 않는다. */
+        private val MIGRATION_9_10 =
+            object : Migration(9, 10) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS `recurring_expenses` (" +
+                            "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, " +
+                            "`amount_minor` INTEGER NOT NULL, `category_id` INTEGER NOT NULL, `day_of_month` INTEGER NOT NULL, " +
+                            "`next_epoch_day` INTEGER NOT NULL, `remaining_months` INTEGER, " +
+                            "FOREIGN KEY(`category_id`) REFERENCES `categories`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT )",
+                    )
+                    db.execSQL(
+                        "CREATE INDEX IF NOT EXISTS `index_recurring_expenses_category_id` ON `recurring_expenses` (`category_id`)",
+                    )
+                }
+            }
+
         internal val ALL_MIGRATIONS: Array<Migration> =
             arrayOf(
                 MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
-                MIGRATION_8_9,
+                MIGRATION_8_9, MIGRATION_9_10,
             )
 
         fun getInstance(context: Context): AppDatabase {

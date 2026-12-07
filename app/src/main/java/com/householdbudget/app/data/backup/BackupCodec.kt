@@ -5,6 +5,7 @@ import com.householdbudget.app.data.local.entity.CashEntryEntity
 import com.householdbudget.app.data.local.entity.CategoryBudgetEntity
 import com.householdbudget.app.data.local.entity.CategoryEntity
 import com.householdbudget.app.data.local.entity.MerchantRuleEntity
+import com.householdbudget.app.data.local.entity.RecurringExpenseEntity
 import com.householdbudget.app.data.local.entity.TransactionEntity
 import com.householdbudget.app.data.local.entity.TransactionSource
 import com.householdbudget.app.domain.CategoryKind
@@ -32,6 +33,7 @@ data class BackupSnapshot(
     val merchantRules: List<MerchantRuleEntity>,
     val archivedPeriods: List<ArchivedPeriodEntity>,
     val cashEntries: List<CashEntryEntity>,
+    val recurringExpenses: List<RecurringExpenseEntity> = emptyList(),
 )
 
 /** 사용자에게 보여 줄 짧은 이유. 문구는 UI가 리소스로 고른다. */
@@ -43,7 +45,7 @@ class BackupFormatException(val error: BackupError, detail: String) : Exception(
 object BackupCodec {
     const val FORMAT = "household-budget-backup"
     const val FORMAT_VERSION = 1
-    const val DB_VERSION = 9
+    const val DB_VERSION = 10
     const val MAX_BYTES = 20 * 1024 * 1024
     private const val MAX_AMOUNT = 999_999_999_999L
     private const val MAX_TOTAL = 999_999_999_999_999L
@@ -95,6 +97,11 @@ object BackupCodec {
             .put("cashEntries", s.cashEntries.toArray {
                 JSONObject().put("id", it.id).put("occurredEpochDay", it.occurredEpochDay)
                     .put("amountMinor", it.amountMinor).put("memo", it.memo).put("createdAtMs", it.createdAtMs)
+            })
+            .put("recurringExpenses", s.recurringExpenses.toArray {
+                JSONObject().put("id", it.id).put("name", it.name).put("amountMinor", it.amountMinor)
+                    .put("categoryId", it.categoryId).put("dayOfMonth", it.dayOfMonth)
+                    .put("nextEpochDay", it.nextEpochDay).put("remainingMonths", it.remainingMonths ?: JSONObject.NULL)
             })
             .toString()
 
@@ -245,6 +252,27 @@ object BackupCodec {
             check(c.id > 0 && c.occurredEpochDay in EPOCH_DAYS && c.amountMinor in -MAX_AMOUNT..MAX_AMOUNT, "cash ${c.id}")
         }
 
+        // v9 이전 백업에는 없다 → 고정지출 없음.
+        val recurring = if (!root.has("recurringExpenses")) emptyList() else root.list("recurringExpenses") {
+            RecurringExpenseEntity(
+                id = it.long("id"),
+                name = it.str("name"),
+                amountMinor = it.long("amountMinor"),
+                categoryId = it.long("categoryId"),
+                dayOfMonth = it.int("dayOfMonth"),
+                nextEpochDay = it.long("nextEpochDay"),
+                remainingMonths = it.longOrNull("remainingMonths")?.toInt(),
+            )
+        }
+        checkUnique(recurring.map { it.id }, "recurring")
+        recurring.forEach { r ->
+            check(
+                r.id > 0 && r.categoryId in byId && r.amountMinor in 1..MAX_AMOUNT && r.dayOfMonth in 1..31 &&
+                    r.nextEpochDay in EPOCH_DAYS && (r.remainingMonths == null || r.remainingMonths >= 0),
+                "recurring ${r.id}",
+            )
+        }
+
         return BackupSnapshot(
             prefs = prefs,
             categories = categories,
@@ -254,6 +282,7 @@ object BackupCodec {
             merchantRules = rules.filter { it.categoryId == null || it.categoryId in byId },
             archivedPeriods = archived,
             cashEntries = cash,
+            recurringExpenses = recurring,
         )
     }
 

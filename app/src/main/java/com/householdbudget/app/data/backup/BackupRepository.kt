@@ -208,6 +208,7 @@ class BackupRepository(
                 merchantRules = database.merchantRuleDao().all(),
                 archivedPeriods = database.archivedPeriodDao().all(),
                 cashEntries = database.cashEntryDao().all(),
+                recurringExpenses = database.recurringExpenseDao().all(),
             )
         }
     }
@@ -218,7 +219,7 @@ class BackupRepository(
             // 자식 테이블부터. 알림 로그·자동 기록은 남긴다: 같은 알림이 다시 와도 중복으로 알아보고, 확인 대기도 잃지 않는다.
             // 백업에는 알림과 거래를 연결하는 영구 식별자가 없다. 복원된 거래의 로컬 id는 재사용될 수 있다.
             db.execSQL("UPDATE auto_entries SET transaction_id = NULL WHERE transaction_id IS NOT NULL")
-            listOf("transactions", "category_budgets", "merchant_rules", "cash_entries", "archived_periods")
+            listOf("transactions", "recurring_expenses", "category_budgets", "merchant_rules", "cash_entries", "archived_periods")
                 .forEach { db.execSQL("DELETE FROM `$it`") }
             db.execSQL("DELETE FROM categories WHERE parent_id IS NOT NULL")
             db.execSQL("DELETE FROM categories")
@@ -229,6 +230,7 @@ class BackupRepository(
             s.merchantRules.forEach { database.merchantRuleDao().upsert(it) }
             s.archivedPeriods.forEach { database.archivedPeriodDao().insert(it) }
             s.cashEntries.forEach { database.cashEntryDao().insert(it) }
+            s.recurringExpenses.forEach { database.recurringExpenseDao().insert(it) }
         }
         val result = runCatching {
             with(s.prefs) {

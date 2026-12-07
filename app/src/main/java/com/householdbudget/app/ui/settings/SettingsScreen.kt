@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.EventRepeat
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -89,6 +90,7 @@ fun SettingsScreen(
     onOpenArchive: (() -> Unit)? = null,
     onOpenBudget: (() -> Unit)? = null,
     onOpenCash: (() -> Unit)? = null,
+    onOpenRecurring: (() -> Unit)? = null,
     onExportCsv: (() -> Unit)? = null,
     onOpenBackup: (() -> Unit)? = null,
 ) {
@@ -237,6 +239,15 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         },
+                    )
+                }
+                if (onOpenRecurring != null) {
+                    SettingsRowDivider()
+                    SettingsActionRow(
+                        icon = Icons.Filled.EventRepeat,
+                        title = stringResource(R.string.recurring_title),
+                        subtitle = stringResource(R.string.recurring_row_subtitle),
+                        onClick = onOpenRecurring,
                     )
                 }
             }
