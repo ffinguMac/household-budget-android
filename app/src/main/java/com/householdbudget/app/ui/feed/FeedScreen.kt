@@ -4,6 +4,8 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.pager.rememberPagerState
@@ -502,10 +504,14 @@ private fun FeedHeroCard(
     modifier: Modifier = Modifier,
 ) {
     val pagerState = rememberPagerState(pageCount = { HERO_PAGE_COUNT })
+    // 두 카드 중 큰 쪽(보통 예산 카드) 높이(px). 두 카드를 같은 크기로 맞춘다. 내용이 바뀌면 다시 잰다.
+    var cardHeightPx by remember(monthlyBudgetMinor == null, summary.period, today) { mutableIntStateOf(0) }
+    val density = LocalDensity.current
     HorizontalPager(
         state = pagerState,
         pageSpacing = Space.md,
-        // 보이는 카드만 재서 영역 높이가 지금 카드에 맞춰진다(넘기면 부드럽게 바뀐다).
+        // 안 보이는 카드도 미리 재야 처음부터 두 카드 높이를 맞출 수 있다.
+        beyondViewportPageCount = 1,
         verticalAlignment = Alignment.Top,
         modifier = modifier.animateContentSize(tween(PERIOD_ENTER_MS)),
     ) { page ->
@@ -522,7 +528,10 @@ private fun FeedHeroCard(
             shape = MaterialTheme.shapes.large,
             color = MaterialTheme.colorScheme.surface,
             border = cardBorder(),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = with(density) { cardHeightPx.toDp() })
+                .onSizeChanged { if (it.height > cardHeightPx) cardHeightPx = it.height },
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(Space.xl).then(periodEnter),
@@ -616,7 +625,7 @@ private fun HeroLeftoverPage(
     )
 }
 
-/** 2장: 예산에서 남은 돈(예산 − 지출 − 저축)과 막대. 예산이 없으면 예산 정하기 안내. */
+/** 2장: 예산에서 남은 돈(예산 − 지출, 저축은 빼지 않는다)과 막대. 예산이 없으면 예산 정하기 안내. */
 @Composable
 private fun HeroBudgetPage(
     summary: HomeSummary,
@@ -644,7 +653,7 @@ private fun HeroBudgetPage(
         return
     }
     val daysRemaining = (period.endExclusive.toEpochDay() - today.toEpochDay()).coerceAtLeast(0L).toInt()
-    val status = budgetStatus(monthlyBudgetMinor, summary.budgetUsedMinor, daysRemaining)
+    val status = budgetStatus(monthlyBudgetMinor, summary.totalExpenseMinor, daysRemaining)
     val over = status.remainingMinor < 0
     if (over) {
         header(stringResource(pick(R.string.feed_hero_over_label, R.string.feed_hero_over_label_past)))
@@ -661,7 +670,7 @@ private fun HeroBudgetPage(
         )
     }
     BudgetProgressBar(
-        spentMinor = summary.budgetUsedMinor,
+        spentMinor = summary.totalExpenseMinor,
         budgetMinor = monthlyBudgetMinor,
         modifier = Modifier.padding(top = Space.md),
     )

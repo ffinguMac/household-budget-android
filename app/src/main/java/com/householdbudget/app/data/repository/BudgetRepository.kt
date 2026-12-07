@@ -502,9 +502,6 @@ data class HomeSummary(
     val totalSavingsMinor: Long =
         transactions.filter { it.kind == CategoryKind.SAVINGS.storage }.sumOf { it.amountMinor }
 
-    /** 예산에서 빠지는 돈 = 지출 + 저축. */
-    val budgetUsedMinor: Long = totalExpenseMinor + totalSavingsMinor
-
     /** 순잉여 = 수입 − 지출 − 저축. */
     val netMinor: Long = totalIncomeMinor - totalExpenseMinor - totalSavingsMinor
 }
