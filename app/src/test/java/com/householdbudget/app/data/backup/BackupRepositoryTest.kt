@@ -12,6 +12,7 @@ import com.householdbudget.app.data.local.entity.CategoryBudgetEntity
 import com.householdbudget.app.data.local.entity.CategoryEntity
 import com.householdbudget.app.data.local.entity.MerchantRuleEntity
 import com.householdbudget.app.data.local.entity.NotificationLogEntity
+import com.householdbudget.app.data.local.entity.RecurringExpenseEntity
 import com.householdbudget.app.data.local.entity.TransactionEntity
 import com.householdbudget.app.data.local.entity.TransactionSource
 import com.householdbudget.app.data.preferences.UserPreferencesRepository
@@ -94,6 +95,8 @@ class BackupRepositoryTest {
         db.merchantRuleDao().upsert(MerchantRuleEntity("가짜", "IN", "가짜", null, 2_000))
         db.archivedPeriodDao().insert(ArchivedPeriodEntity(startEpochDay = 19_990, endEpochDay = 20_020, totalIncomeMinor = 1, totalExpenseMinor = 2, totalSavingsMinor = 3, archivedAtEpochMs = 4))
         db.cashEntryDao().insert(CashEntryEntity(occurredEpochDay = 20_000, amountMinor = 30_000, memo = "용돈", createdAtMs = 5))
+        db.recurringExpenseDao().insert(RecurringExpenseEntity(name = "빵 정기구독", amountMinor = 9_900, categoryId = custom, dayOfMonth = 31, nextEpochDay = 20_030, remainingMonths = 4))
+        db.recurringExpenseDao().insert(RecurringExpenseEntity(name = "월세", amountMinor = 500_000, categoryId = custom, dayOfMonth = 1, nextEpochDay = 20_031, remainingMonths = null))
         prefs.setPaydayDom(10)
         prefs.setMonthlyBudgetMinor(1_500_000)
         prefs.setReminderEnabled(true)
@@ -127,13 +130,22 @@ class BackupRepositoryTest {
         assertEquals("빵집", db.categoryDao().all().single { it.icon == "🥐" }.name)
     }
 
+    // 고정지출이 생기기 전(v9) 백업도 그대로 복원되고, 고정지출은 비어 있다.
+    @Test fun oldBackupWithoutRecurring_restores() = runBlocking {
+        seed()
+        val old = org.json.JSONObject(repo.exportJson()).apply { remove("recurringExpenses"); put("dbVersion", 9) }.toString()
+        assertEquals(RestoreResult.RESTORED, restoreText(old).getOrThrow())
+        assertEquals(0, db.recurringExpenseDao().all().size)
+        assertEquals(2, db.transactionDao().all().size)
+    }
+
     @Test fun export_hasHeaderAndLeavesOutNotificationsAndDisplayPrivacy() = runBlocking {
         seed()
         prefs.setAmountsHidden(true)
         val root = JSONObject(repo.exportJson())
         assertEquals("household-budget-backup", root.getString("format"))
         assertEquals(1, root.getInt("formatVersion"))
-        assertEquals(9, root.getInt("dbVersion"))
+        assertEquals(10, root.getInt("dbVersion"))
         assertEquals("2026-11-25T00:00:00Z", root.getString("exportedAt"))
         assertFalse(root.has("autoEntries") || root.has("notificationLog"))
         assertFalse(root.getJSONObject("prefs").has("amountsHidden"))
@@ -308,7 +320,7 @@ class BackupRepositoryTest {
             "malformed" to ("{not json" to BackupError.NOT_BACKUP),
             "wrong format" to (edit { put("format", "something-else") } to BackupError.NOT_BACKUP),
             "future format" to (edit { put("formatVersion", 2) } to BackupError.NEWER_VERSION),
-            "future db" to (edit { put("dbVersion", 10) } to BackupError.NEWER_VERSION),
+            "future db" to (edit { put("dbVersion", 11) } to BackupError.NEWER_VERSION),
             "dangling category" to (edit { firstTx(this).put("categoryId", 9_999) } to BackupError.DAMAGED),
             "duplicate tx id" to (edit { getJSONArray("transactions").getJSONObject(1).put("id", firstTx(this).getLong("id")) } to BackupError.DAMAGED),
             "duplicate category id" to (edit { getJSONArray("categories").getJSONObject(1).put("id", getJSONArray("categories").getJSONObject(0).getLong("id")) } to BackupError.DAMAGED),
