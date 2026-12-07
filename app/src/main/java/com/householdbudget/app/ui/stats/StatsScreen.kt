@@ -462,7 +462,7 @@ private fun SummaryCard(
                 color = MaterialTheme.colorScheme.onSurface,
             )
             if (budgetMinor != null && budgetMinor > 0L) {
-                val status = budgetStatus(budgetMinor, stats.expenseMinor, daysRemaining = 1)
+                val status = budgetStatus(budgetMinor, stats.expenseMinor + stats.savingsMinor, daysRemaining = 1)
                 val over = status.remainingMinor < 0
                 FitText(
                     text =
