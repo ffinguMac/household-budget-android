@@ -86,6 +86,13 @@ class BudgetRepositoryTest {
         assertEquals(5_000L, s.totalExpenseMinor); assertEquals(-5_000L, s.netMinor)
     }
 
+    // 예산이 있을 때 저축도 예산에서 빠진다.
+    @Test fun budgetUsed_includesSavings() = runBlocking {
+        tx(S + 1, 5_000, "EXPENSE"); tx(S + 1, 10_000, "SAVINGS"); tx(S + 1, 100_000, "INCOME")
+        val s = repo.observeSummaryAtOffset(-1).first()
+        assertEquals(15_000L, s.budgetUsedMinor)
+    }
+
     private companion object {
         val S = LocalDate.of(2026, 9, 23).toEpochDay()
         val E = LocalDate.of(2026, 10, 23).toEpochDay()
