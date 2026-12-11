@@ -28,6 +28,12 @@
     <string name="auto_reason_person">사람에게 보내거나 받은 돈이라 직접 골라 주세요</string>
     <string name="auto_reason_charge">간편결제 충전이에요. 충전한 돈으로 결제하면 그때 따로 기록돼요</string>
     <string name="auto_reason_self_transfer">내 계좌 간 이체로 보여요</string>
+    <string name="auto_reason_ask">매번 확인하는 곳이에요</string>
+    <string name="auto_pending_auto_record">다음부터 자동 기록</string>
+    <string name="auto_pending_auto_record_on">같은 곳에서 결제하면 이 카테고리로 바로 적어요</string>
+    <string name="auto_pending_auto_record_off">같은 곳이라도 매번 물어봐요. 네이버페이처럼 살 때마다 카테고리가 다른 곳에 좋아요</string>
+    <string name="auto_rule_ask">매번 물어봐요</string>
+    <string name="auto_rule_auto_switch">자동 기록</string>
     <string name="auto_ignored_title">기록하지 않은 알림</string>
     <string name="auto_ignored_desc">결제 앱 충전처럼 건너뛴 알림이에요. 빠진 지출이 있으면 되살려서 기록하세요. 결제 앱 알림이 꺼져 있으면 충전한 돈이 지출에서 빠질 수 있어요.</string>
     <string name="auto_ignored_restore">되살리기</string>

@@ -4,10 +4,13 @@ import com.householdbudget.app.domain.CategoryKind.EXPENSE
 import com.householdbudget.app.domain.CategoryKind.INCOME
 import com.householdbudget.app.domain.category.CategoryPath
 
-enum class ReviewReason { UNKNOWN_DIRECTION, UNCLASSIFIED, DUP_CROSS_APP, DUP_MANUAL, DUP_REPOST, RESTORED, SELF_TRANSFER, PERSON_TRANSFER, CHARGE }
+enum class ReviewReason { UNKNOWN_DIRECTION, UNCLASSIFIED, DUP_CROSS_APP, DUP_MANUAL, DUP_REPOST, RESTORED, SELF_TRANSFER, PERSON_TRANSFER, CHARGE, ASK_EVERY_TIME }
 
-/** 호출자가 (정규화한 이름, 방향)으로 찾아 넘긴 규칙. categoryId == null 이면 "기록 안 함". */
-data class LearnedRule(val categoryId: Long?)
+/**
+ * 호출자가 (정규화한 이름, 방향)으로 찾아 넘긴 규칙. categoryId == null 이면 "기록 안 함".
+ * [ask] = 매번 물어보기(네이버페이처럼 살 때마다 카테고리가 다른 곳). categoryId는 추천으로만 쓴다.
+ */
+data class LearnedRule(val categoryId: Long?, val ask: Boolean = false)
 
 sealed interface Decision {
     data class RegisterById(val categoryId: Long) : Decision
@@ -60,6 +63,7 @@ object AutoClassifier {
             return Decision.NeedsReview(ReviewReason.PERSON_TRANSFER)
         }
         if (learned != null) {
+            if (learned.ask) return Decision.NeedsReview(ReviewReason.ASK_EVERY_TIME)
             return learned.categoryId?.let { Decision.RegisterById(it) } ?: Decision.Ignore
         }
         if (parsed.direction == Direction.UNKNOWN) return Decision.NeedsReview(ReviewReason.UNKNOWN_DIRECTION)

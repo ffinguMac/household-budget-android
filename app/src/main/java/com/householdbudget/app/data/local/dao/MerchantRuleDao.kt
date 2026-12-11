@@ -28,7 +28,8 @@ interface MerchantRuleDao {
     @Query(
         """
         SELECT r.merchant_key AS merchantKey, r.direction AS direction, r.display_name AS displayName,
-               r.category_id AS categoryId, c.name AS categoryName, p.name AS parentCategoryName
+               r.category_id AS categoryId, c.name AS categoryName, p.name AS parentCategoryName,
+               r.ask_every_time AS askEveryTime
         FROM merchant_rules r
         LEFT JOIN categories c ON c.id = r.category_id
         LEFT JOIN categories p ON p.id = c.parent_id
@@ -36,6 +37,9 @@ interface MerchantRuleDao {
         """,
     )
     fun observeAll(): Flow<List<MerchantRuleRow>>
+
+    @Query("UPDATE merchant_rules SET ask_every_time = :ask WHERE merchant_key = :merchantKey AND direction = :direction")
+    suspend fun setAskEveryTime(merchantKey: String, direction: String, ask: Boolean)
 
     @Query("UPDATE merchant_rules SET category_id = :toId WHERE category_id = :fromId")
     suspend fun repointCategory(fromId: Long, toId: Long): Int

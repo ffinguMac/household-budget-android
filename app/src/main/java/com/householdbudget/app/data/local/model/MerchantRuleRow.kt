@@ -7,4 +7,5 @@ data class MerchantRuleRow(
     val categoryId: Long?,
     val categoryName: String?,
     val parentCategoryName: String?,
+    val askEveryTime: Boolean,
 )

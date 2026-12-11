@@ -2,6 +2,9 @@ package com.householdbudget.app.ui.autoentry
 
 import android.os.PowerManager
 import androidx.compose.foundation.background
+import androidx.compose.material3.Switch
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -197,11 +200,12 @@ fun AutoEntrySettingsScreen(
                         else -> R.string.auto_dir_unknown
                     },
                 )
-                val target = if (row.categoryId == null) {
+                val category = if (row.categoryId == null) {
                     stringResource(R.string.auto_rule_no_record)
                 } else {
                     listOfNotNull(row.parentCategoryName, row.categoryName).joinToString(" · ")
                 }
+                val target = if (row.askEveryTime) stringResource(R.string.auto_rule_ask) else category
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = ScreenHorizontalPadding, vertical = Space.sm),
                     verticalAlignment = Alignment.CenterVertically,
@@ -214,6 +218,12 @@ fun AutoEntrySettingsScreen(
                         )
                         Text(target, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    val switchLabel = stringResource(R.string.auto_rule_auto_switch)
+                    Switch(
+                        checked = !row.askEveryTime,
+                        onCheckedChange = { auto -> scope.launch { repo.setRuleAskEveryTime(row.merchantKey, row.direction, !auto) } },
+                        modifier = Modifier.semantics { contentDescription = "${row.displayName} $switchLabel" },
+                    )
                     IconButton(onClick = { scope.launch { repo.deleteRule(row.merchantKey, row.direction) } }) {
                         Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.auto_rule_delete))
                     }

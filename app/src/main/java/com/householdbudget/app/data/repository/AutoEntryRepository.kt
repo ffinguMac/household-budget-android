@@ -173,6 +173,7 @@ class AutoEntryRepository(
     /** 규칙의 카테고리가 DB에 없으면 규칙이 없는 것으로 본다. */
     private suspend fun learnedRule(key: String, direction: String): LearnedRule? {
         val rule = ruleDao.getByKey(key, direction) ?: return null
+        if (rule.askEveryTime) return LearnedRule(rule.categoryId, ask = true)
         val categoryId = rule.categoryId ?: return LearnedRule(null)
         return categoryDao.getById(categoryId)?.let { LearnedRule(it.id) }
     }
@@ -208,8 +209,11 @@ class AutoEntryRepository(
         }
     }
 
-    /** categoryId == null 이면 기록 안 함. 반환값은 이번에 정리된 항목(누른 항목 먼저)의 정리 전 모습. 대기 중이 아니면 빈 목록. */
-    suspend fun resolvePending(entryId: Long, categoryId: Long?): List<AutoEntryEntity> = mutex.withLock {
+    /**
+     * categoryId == null 이면 기록 안 함. 반환값은 이번에 정리된 항목(누른 항목 먼저)의 정리 전 모습. 대기 중이 아니면 빈 목록.
+     * [autoRecord] false = 이 가맹점은 앞으로도 매번 묻는다(고른 카테고리는 추천으로만 남고, 같은 가맹점 대기 항목도 따로 묻는다).
+     */
+    suspend fun resolvePending(entryId: Long, categoryId: Long?, autoRecord: Boolean = true): List<AutoEntryEntity> = mutex.withLock {
         database.withTransaction {
             val entry = entryDao.getById(entryId)?.takeIf { it.status == AutoEntryStatus.PENDING }
                 ?: return@withTransaction emptyList()
@@ -219,7 +223,8 @@ class AutoEntryRepository(
             }
             apply(entry)
             if (entry.merchantKey.isEmpty() || entry.reason !in LEARNABLE_REASONS) return@withTransaction listOf(entry)
-            upsertRule(entry, categoryId)
+            upsertRule(entry, categoryId, ask = !autoRecord)
+            if (!autoRecord) return@withTransaction listOf(entry)
             val cascaded = entryDao.listPendingByMerchantKey(entry.merchantKey, entry.direction)
                 .filter { it.reason in LEARNABLE_REASONS }
             cascaded.forEach { apply(it) }
@@ -231,14 +236,22 @@ class AutoEntryRepository(
     suspend fun suggestedCategoryId(entry: AutoEntryEntity): Long? =
         if (entry.merchantKey.isEmpty() || entry.reason == ReviewReason.PERSON_TRANSFER.name) null else ruleDao.getByKey(entry.merchantKey, entry.direction)?.categoryId
 
-    private suspend fun upsertRule(entry: AutoEntryEntity, categoryId: Long?) {
+    private suspend fun upsertRule(entry: AutoEntryEntity, categoryId: Long?, ask: Boolean) {
         ruleDao.upsert(
             MerchantRuleEntity(
                 merchantKey = entry.merchantKey, direction = entry.direction, displayName = entry.merchant,
-                categoryId = categoryId, updatedAtMs = System.currentTimeMillis(),
+                categoryId = categoryId, updatedAtMs = System.currentTimeMillis(), askEveryTime = ask,
             ),
         )
     }
+
+    /** 배운 규칙 목록에서 "자동 기록 / 매번 물어보기"를 바꾼다. */
+    suspend fun setRuleAskEveryTime(merchantKey: String, direction: String, ask: Boolean) =
+        ruleDao.setAskEveryTime(merchantKey, direction, ask)
+
+    /** 확인할 거래 화면의 "다음부터 자동 기록" 기본값. 매번 물어보기 규칙이 있는 가맹점만 false. */
+    suspend fun autoRecordDefault(entry: AutoEntryEntity): Boolean =
+        entry.merchantKey.isEmpty() || ruleDao.getByKey(entry.merchantKey, entry.direction)?.askEveryTime != true
 
     fun observeRules(): Flow<List<MerchantRuleRow>> = ruleDao.observeAll()
 
@@ -248,7 +261,10 @@ class AutoEntryRepository(
         val entry = entryDao.findByTransactionId(transactionId) ?: return
         // 충전(되살린 것 포함)을 배우면 이후 충전이 모두 등록되어 이중 기록된다. 사람에게 오간 돈은 매번 고른다.
         if (entry.reason in NEVER_LEARNED) return
-        if (entry.merchantKey.isNotEmpty()) upsertRule(entry, newCategoryId)
+        // 거래 카테고리를 고쳐도 "매번 물어보기" 설정은 그대로 둔다.
+        if (entry.merchantKey.isNotEmpty()) {
+            upsertRule(entry, newCategoryId, ask = ruleDao.getByKey(entry.merchantKey, entry.direction)?.askEveryTime == true)
+        }
     }
 
     /** 깃발이 없을 때만 정리하고, 정리가 커밋된 뒤에만 깃발을 세운다. */
@@ -316,7 +332,7 @@ class AutoEntryRepository(
         // 파서 조정용으로 항목을 만든 알림의 원문을 30일 남긴다(재게시 판별은 ±5분만 읽는다).
         const val LOG_TEXT_RETENTION_MS = 30 * 24 * 60 * 60_000L
 
-        private val LEARNABLE_REASONS = setOf(ReviewReason.UNCLASSIFIED.name, ReviewReason.UNKNOWN_DIRECTION.name)
+        private val LEARNABLE_REASONS = setOf(ReviewReason.UNCLASSIFIED.name, ReviewReason.UNKNOWN_DIRECTION.name, ReviewReason.ASK_EVERY_TIME.name)
         private val NEVER_LEARNED = setOf(
             ReviewReason.RESTORED.name, ReviewReason.PERSON_TRANSFER.name, ReviewReason.CHARGE.name, ReviewReason.SELF_TRANSFER.name,
         )
