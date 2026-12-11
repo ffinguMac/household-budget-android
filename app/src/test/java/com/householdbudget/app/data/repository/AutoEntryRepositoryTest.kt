@@ -221,6 +221,37 @@ class AutoEntryRepositoryTest {
         assertEquals(flexible, lastTx().categoryId)
     }
 
+    // 네이버페이처럼 살 때마다 카테고리가 다른 곳: "다음부터 자동 기록"을 끄면 매번 묻고, 지난번 카테고리를 추천한다.
+    @Test fun askEveryTime_keepsAsking_andSuggestsLastCategory() = runBlocking {
+        shopOut()
+        shopOut("k2", T0 + 60_000, "20,000")
+        val first = pending().first { it.amountMinor == 30_000L }
+        val shopping = leafId("EXPENSE", "쇼핑", "온라인쇼핑")
+        repo.resolvePending(first.id, shopping, autoRecord = false)
+        assertEquals(1, txCount())
+        assertEquals("같은 가맹점의 다른 대기 항목은 한꺼번에 처리하지 않는다", 1, pending().size)
+
+        assertEquals(HandleOutcome.PENDING, shopOut("k3", T0 + 86_400_000, "15,000"))
+        val asked = pending().first { it.amountMinor == 15_000L }
+        assertEquals("ASK_EVERY_TIME", asked.reason)
+        assertEquals(shopping, repo.suggestedCategoryId(asked))
+
+        // 다시 켜면 다음부터 바로 기록한다.
+        repo.resolvePending(asked.id, shopping, autoRecord = true)
+        assertEquals(HandleOutcome.REGISTERED, shopOut("k4", T0 + 2 * 86_400_000, "9,000"))
+        assertEquals(shopping, lastTx().categoryId)
+    }
+
+    @Test fun ruleToggle_switchesBetweenAskingAndAuto() = runBlocking {
+        shopOut()
+        val flexible = leafId("EXPENSE", "유동 지출", "기본")
+        repo.resolvePending(pending().single().id, flexible)
+        repo.setRuleAskEveryTime("가짜상회", "OUT", true)
+        assertEquals(HandleOutcome.PENDING, shopOut("k2", T0 + 86_400_000, "20,000"))
+        repo.setRuleAskEveryTime("가짜상회", "OUT", false)
+        assertEquals(HandleOutcome.REGISTERED, shopOut("k3", T0 + 2 * 86_400_000, "10,000"))
+    }
+
     @Test fun resolveAsIgnore_learnsIgnoreRule() = runBlocking {
         shopOut()
         val p = pending().single()

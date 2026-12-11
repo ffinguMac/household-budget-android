@@ -91,4 +91,7 @@ class AutoClassifierTest {
 
     @Test fun additionalApproval_isNotPreAuthorization() =
         assertEquals(path(EXPENSE, "교통", "택시"), c(3000, OUT, "카카오T 택시", "추가승인 3,000원 카카오T 택시"))
+
+    @Test fun askEveryTimeRule_needsReview() =
+        assertEquals(Decision.NeedsReview(ReviewReason.ASK_EVERY_TIME), c(4500, OUT, "가짜커피", learned = LearnedRule(77, ask = true)))
 }

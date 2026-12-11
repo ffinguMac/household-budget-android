@@ -12,4 +12,6 @@ data class MerchantRuleEntity(
     /** null = 기록 안 함 */
     @ColumnInfo(name = "category_id") val categoryId: Long?,
     @ColumnInfo(name = "updated_at_ms") val updatedAtMs: Long,
+    /** true = 자동 기록하지 않고 매번 확인 필요로 보낸다. categoryId는 추천으로만 쓴다. */
+    @ColumnInfo(name = "ask_every_time", defaultValue = "0") val askEveryTime: Boolean = false,
 )

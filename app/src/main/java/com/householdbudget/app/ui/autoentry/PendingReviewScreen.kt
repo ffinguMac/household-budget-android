@@ -10,6 +10,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Switch
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -92,6 +95,7 @@ fun reasonLabelRes(reason: String?): Int =
         "SELF_TRANSFER" -> R.string.auto_reason_self_transfer
         "PERSON_TRANSFER" -> R.string.auto_reason_person
         "CHARGE" -> R.string.auto_reason_charge
+        "ASK_EVERY_TIME" -> R.string.auto_reason_ask
         else -> R.string.auto_reason_unclassified
     }
 
@@ -137,12 +141,12 @@ fun PendingReviewScreen(
         }
     }
 
-    fun resolve(leafId: Long?) {
+    fun resolve(leafId: Long?, autoRecord: Boolean) {
         val entry = state.current ?: return
         lockedAction {
             val done =
                 try {
-                    repo.resolvePending(entry.id, leafId)
+                    repo.resolvePending(entry.id, leafId, autoRecord)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: IllegalStateException) {
@@ -175,6 +179,7 @@ fun PendingReviewScreen(
                     current = current,
                     upNext = state.upNext,
                     suggestedCategoryId = repo::suggestedCategoryId,
+                    autoRecordDefault = repo::autoRecordDefault,
                     onResolve = ::resolve,
                     // 앞에서 고른 세부가 지워지면 완료 요약도 옮겨 간 곳을 보여 준다.
                     onCategoryDeleted = { oldId, newId ->
@@ -211,7 +216,8 @@ private fun TriageBody(
     current: AutoEntryEntity,
     upNext: List<AutoEntryEntity>,
     suggestedCategoryId: suspend (AutoEntryEntity) -> Long?,
-    onResolve: (Long?) -> Unit,
+    autoRecordDefault: suspend (AutoEntryEntity) -> Boolean,
+    onResolve: (leafId: Long?, autoRecord: Boolean) -> Unit,
     onDefer: () -> Unit,
     onCategoryDeleted: (oldId: Long, newId: Long) -> Unit,
 ) {
@@ -224,6 +230,10 @@ private fun TriageBody(
     // 삭제하면 추천 규칙이 옮겨 간 곳을 가리키므로 다시 읽는다.
     var deleteCount by remember { mutableIntStateOf(0) }
     val noName = stringResource(R.string.auto_pending_no_name)
+    // 이 가맹점을 다음부터 자동 기록할지. 매번 물어보기 규칙이 있으면 꺼진 채로 시작한다.
+    var autoRecord by remember(current.id) { mutableStateOf(true) }
+    LaunchedEffect(current.id) { autoRecord = autoRecordDefault(current) }
+    val learnable = current.merchant.isNotBlank() && current.reason in AUTO_RECORD_CHOICE_REASONS
 
     val scroll = rememberScrollState()
     LaunchedEffect(current.id) { scroll.scrollTo(0) }
@@ -303,6 +313,27 @@ private fun TriageBody(
 
         Text(stringResource(R.string.auto_pending_prompt), style = MaterialTheme.typography.titleMedium)
 
+        if (learnable) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .toggleable(value = autoRecord, role = Role.Switch, onValueChange = { autoRecord = it })
+                    .heightIn(min = 56.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Space.md),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.auto_pending_auto_record), style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        stringResource(if (autoRecord) R.string.auto_pending_auto_record_on else R.string.auto_pending_auto_record_off),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = autoRecord, onCheckedChange = null)
+            }
+        }
+
         // 항목이 바뀌면 추천과 펼쳐 둔 대분류를 새로 시작한다.
         key(current.id) {
             val suggestedId = produceState<Long?>(null, deleteCount) {
@@ -312,7 +343,7 @@ private fun TriageBody(
             val suggestion = suggestedId?.let { id -> leafLabel(categories, id)?.let { id to it } }
             if (suggestion != null) {
                 Surface(
-                    onClick = { onResolve(suggestion.first) },
+                    onClick = { onResolve(suggestion.first, autoRecord) },
                     shape = MaterialTheme.shapes.small,
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
@@ -337,7 +368,7 @@ private fun TriageBody(
                     parents = parentsByKind[kind].orEmpty(),
                     childrenByParent = childrenByParent,
                     selectedLeafId = null,
-                    onLeafSelected = { onResolve(it.id) },
+                    onLeafSelected = { onResolve(it.id, autoRecord) },
                     onMore = { showCategorySheet = true },
                     hiddenLeafIds = hiddenLeafIds,
                     onAddCustom = { customRequest = CustomCategoryRequest.Add(it) },
@@ -362,7 +393,7 @@ private fun TriageBody(
         }
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(onClick = { onResolve(null) }, modifier = Modifier.heightIn(min = 48.dp)) {
+            TextButton(onClick = { onResolve(null, autoRecord) }, modifier = Modifier.heightIn(min = 48.dp)) {
                 Text(
                     stringResource(R.string.auto_skip),
                     style = MaterialTheme.typography.bodyLarge,
@@ -382,7 +413,7 @@ private fun TriageBody(
             selectedLeafId = null,
             onLeafSelected = {
                 showCategorySheet = false
-                onResolve(it.id)
+                onResolve(it.id, autoRecord)
             },
             onDismiss = { showCategorySheet = false },
             onEditCustom = { customRequest = CustomCategoryRequest.Edit(it) },
@@ -393,7 +424,7 @@ private fun TriageBody(
         request = customRequest,
         budgetViewModel = budgetViewModel,
         onDismiss = { customRequest = null },
-        onCreated = { onResolve(it.id) },
+        onCreated = { onResolve(it.id, autoRecord) },
         onDeleted = { deleted, movedTo ->
             deleteCount++
             onCategoryDeleted(deleted.id, movedTo.id)
@@ -483,3 +514,6 @@ private fun DoneContent(
         }
     }
 }
+
+/** "다음부터 자동 기록"을 고를 수 있는 항목(가맹점 규칙을 배우는 이유들). */
+private val AUTO_RECORD_CHOICE_REASONS = setOf("UNCLASSIFIED", "UNKNOWN_DIRECTION", "ASK_EVERY_TIME")

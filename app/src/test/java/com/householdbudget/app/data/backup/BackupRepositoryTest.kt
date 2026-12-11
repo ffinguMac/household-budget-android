@@ -93,6 +93,7 @@ class BackupRepositoryTest {
         db.categoryBudgetDao().upsert(CategoryBudgetEntity(custom, 50_000, enabled = false))
         db.merchantRuleDao().upsert(MerchantRuleEntity("빵집", "OUT", "동네빵집", custom, 1_000))
         db.merchantRuleDao().upsert(MerchantRuleEntity("가짜", "IN", "가짜", null, 2_000))
+        db.merchantRuleDao().upsert(MerchantRuleEntity("네이버페이", "OUT", "네이버페이", custom, 3_000, askEveryTime = true))
         db.archivedPeriodDao().insert(ArchivedPeriodEntity(startEpochDay = 19_990, endEpochDay = 20_020, totalIncomeMinor = 1, totalExpenseMinor = 2, totalSavingsMinor = 3, archivedAtEpochMs = 4))
         db.cashEntryDao().insert(CashEntryEntity(occurredEpochDay = 20_000, amountMinor = 30_000, memo = "용돈", createdAtMs = 5))
         db.recurringExpenseDao().insert(RecurringExpenseEntity(name = "빵 정기구독", amountMinor = 9_900, categoryId = custom, dayOfMonth = 31, nextEpochDay = 20_030, remainingMonths = 4))
@@ -145,7 +146,7 @@ class BackupRepositoryTest {
         val root = JSONObject(repo.exportJson())
         assertEquals("household-budget-backup", root.getString("format"))
         assertEquals(1, root.getInt("formatVersion"))
-        assertEquals(10, root.getInt("dbVersion"))
+        assertEquals(11, root.getInt("dbVersion"))
         assertEquals("2026-11-25T00:00:00Z", root.getString("exportedAt"))
         assertFalse(root.has("autoEntries") || root.has("notificationLog"))
         assertFalse(root.getJSONObject("prefs").has("amountsHidden"))
@@ -320,7 +321,7 @@ class BackupRepositoryTest {
             "malformed" to ("{not json" to BackupError.NOT_BACKUP),
             "wrong format" to (edit { put("format", "something-else") } to BackupError.NOT_BACKUP),
             "future format" to (edit { put("formatVersion", 2) } to BackupError.NEWER_VERSION),
-            "future db" to (edit { put("dbVersion", 11) } to BackupError.NEWER_VERSION),
+            "future db" to (edit { put("dbVersion", 12) } to BackupError.NEWER_VERSION),
             "dangling category" to (edit { firstTx(this).put("categoryId", 9_999) } to BackupError.DAMAGED),
             "duplicate tx id" to (edit { getJSONArray("transactions").getJSONObject(1).put("id", firstTx(this).getLong("id")) } to BackupError.DAMAGED),
             "duplicate category id" to (edit { getJSONArray("categories").getJSONObject(1).put("id", getJSONArray("categories").getJSONObject(0).getLong("id")) } to BackupError.DAMAGED),
@@ -362,7 +363,7 @@ class BackupRepositoryTest {
         }.toString()
         val snapshot = BackupCodec.fromJson(text).getOrThrow()
         assertEquals(2, snapshot.transactions.size)
-        assertEquals(listOf("가짜", "빵집"), snapshot.merchantRules.map { it.merchantKey }.sorted())
+        assertEquals(listOf("가짜", "네이버페이", "빵집"), snapshot.merchantRules.map { it.merchantKey }.sorted())
         assertNotNull(restoreText(text).getOrNull())
     }
 }
