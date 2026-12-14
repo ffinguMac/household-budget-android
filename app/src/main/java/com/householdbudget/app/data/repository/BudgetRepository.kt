@@ -194,6 +194,11 @@ class BudgetRepository(
     fun observeTransactionsOnDay(epochDay: Long): Flow<List<TransactionWithCategoryRow>> =
         transactionDao.observeBetween(epochDay, epochDay + 1)
 
+    /** Expenses a deposit on [epochDay] can settle: the last [SETTLEMENT_LOOKBACK_DAYS] days up to that day. */
+    fun observeSettlementCandidates(epochDay: Long): Flow<List<TransactionWithCategoryRow>> =
+        transactionDao.observeBetween(epochDay - SETTLEMENT_LOOKBACK_DAYS, epochDay + 1)
+            .map { rows -> rows.filter { it.kind == CategoryKind.EXPENSE.storage } }
+
     suspend fun getTransaction(id: Long): TransactionWithCategoryRow? =
         transactionDao.getWithCategoryById(id)
 
@@ -235,17 +240,35 @@ class BudgetRepository(
                 kind = leaf.kind,
                 categoryId = leaf.id,
                 memo = memo.trim(),
+                // Only income can settle an expense.
+                settlesTransactionId = existing.settlesTransactionId.takeIf { leaf.kind == CategoryKind.INCOME.storage },
             )
         transactionDao.update(updated)
+        if (existing.kind == CategoryKind.EXPENSE.storage && leaf.kind != CategoryKind.EXPENSE.storage) {
+            transactionDao.unlinkSettlementsOf(id)
+        }
         if (existing.source == TransactionSource.AUTO && existing.categoryId != leaf.id) {
             onAutoRecategorized(id, leaf.id)
         }
     }
 
-    suspend fun deleteTransaction(id: Long) {
-        val existing = transactionDao.getById(id) ?: return
-        transactionDao.delete(existing)
-    }
+    suspend fun deleteTransaction(id: Long) =
+        database.withTransaction {
+            val existing = transactionDao.getById(id) ?: return@withTransaction
+            transactionDao.delete(existing)
+            transactionDao.unlinkSettlementsOf(id)
+        }
+
+    /** Links income [incomeId] to the expense it repays ([expenseId] null = unlink). Ignored when kinds do not fit. */
+    suspend fun setSettlement(incomeId: Long, expenseId: Long?) =
+        database.withTransaction {
+            val income = transactionDao.getById(incomeId)?.takeIf { it.kind == CategoryKind.INCOME.storage }
+                ?: return@withTransaction
+            if (expenseId != null && transactionDao.getById(expenseId)?.kind != CategoryKind.EXPENSE.storage) {
+                return@withTransaction
+            }
+            transactionDao.update(income.copy(settlesTransactionId = expenseId))
+        }
 
     /** 지난 기록 한 달(기간)의 거래 수. 삭제 확인 문구용. */
     suspend fun countTransactionsIn(period: ArchivedPeriodEntity): Int =
@@ -261,6 +284,7 @@ class BudgetRepository(
             ) return@withTransaction ArchiveDeleteResult.OVERLAPS_CURRENT_PERIOD
 
             transactionDao.deleteBetween(period.startEpochDay, period.endEpochDay)
+            transactionDao.unlinkDanglingSettlements()
             database.autoEntryDao().deleteBetween(period.startEpochDay, period.endEpochDay)
             archivedPeriodDao.deleteById(period.id)
             ArchiveDeleteResult.DELETED
@@ -484,6 +508,7 @@ class BudgetRepository(
 
     companion object {
         private const val ARCHIVE_MAX_STEPS = 48
+        private const val SETTLEMENT_LOOKBACK_DAYS = 14L
     }
 }
 

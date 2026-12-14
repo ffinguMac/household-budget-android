@@ -6,9 +6,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FixedCategoriesTest {
-    @Test fun tree_hasNineParentsAndThirtyOneLeaves() {
+    @Test fun tree_hasNineParentsAndThirtyTwoLeaves() {
         assertEquals(9, FixedCategories.TREE.size)
-        assertEquals(31, FixedCategories.TREE.sumOf { it.children.size })
+        assertEquals(32, FixedCategories.TREE.sumOf { it.children.size })
+    }
+
+    @Test fun incomeParent_hasSettlementLeafBeforeOther() {
+        val income = FixedCategories.TREE.single { it.kind == CategoryKind.INCOME }
+        assertEquals(listOf("월급", "캐시백/이자", "용돈", "정산금", "기타"), income.children)
     }
 
     @Test fun floatingExpense_hasSingleDefaultLeaf() {

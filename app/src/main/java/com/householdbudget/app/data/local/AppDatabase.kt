@@ -41,7 +41,7 @@ import kotlinx.coroutines.runBlocking
             CashEntryEntity::class,
             RecurringExpenseEntity::class,
         ],
-    version = 11,
+    version = 12,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -388,10 +388,41 @@ abstract class AppDatabase : RoomDatabase() {
                 }
             }
 
+        /** v11 → v12: the expense a settlement deposit repays. Index only, no FK; existing rows stay unlinked (NULL). */
+        private val MIGRATION_11_12 =
+            object : Migration(11, 12) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE `transactions` ADD COLUMN `settles_transaction_id` INTEGER DEFAULT NULL")
+                    db.execSQL(
+                        "CREATE INDEX IF NOT EXISTS `index_transactions_settles_transaction_id` " +
+                            "ON `transactions` (`settles_transaction_id`)",
+                    )
+                    ensureSettlementCategory(db)
+                }
+            }
+
+        /**
+         * Adds the fixed 수입 > 정산금 leaf for databases created before it existed. Idempotent: a user
+         * who already made a 정산금 leaf (or a v6 upgrade that seeded it) keeps exactly one.
+         */
+        // shortcut: appended after the last sibling, so migrated DBs list it after 기타; reorder only if it matters
+        internal fun ensureSettlementCategory(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                INSERT INTO categories (name, kind, parent_id, sort_order, icon)
+                SELECT '정산금', 'INCOME', p.id,
+                       COALESCE((SELECT MAX(c.sort_order) + 1 FROM categories c WHERE c.parent_id = p.id), 0), NULL
+                FROM categories p
+                WHERE p.kind = 'INCOME' AND p.name = '수입' AND p.parent_id IS NULL
+                  AND NOT EXISTS (SELECT 1 FROM categories c WHERE c.parent_id = p.id AND c.name = '정산금')
+                """.trimIndent(),
+            )
+        }
+
         internal val ALL_MIGRATIONS: Array<Migration> =
             arrayOf(
                 MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
-                MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
+                MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
             )
 
         fun getInstance(context: Context): AppDatabase {

@@ -22,6 +22,7 @@ import androidx.room.PrimaryKey
             Index(value = ["occurred_epoch_day"]),
             Index(value = ["category_id"]),
             Index(value = ["kind"]),
+            Index(value = ["settles_transaction_id"]),
         ],
 )
 data class TransactionEntity(
@@ -33,6 +34,8 @@ data class TransactionEntity(
     @ColumnInfo(name = "category_id") val categoryId: Long,
     val memo: String = "",
     @ColumnInfo(name = "source", defaultValue = "MANUAL") val source: String = TransactionSource.MANUAL,
+    /** INCOME only: the EXPENSE row this deposit repays. No FK; the repository unlinks when that expense goes away. */
+    @ColumnInfo(name = "settles_transaction_id") val settlesTransactionId: Long? = null,
 )
 
 object TransactionSource {

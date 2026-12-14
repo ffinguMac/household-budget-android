@@ -418,7 +418,8 @@ private fun DayDetailSection(
                             categoryName = row.categoryName,
                             parentCategoryName = row.parentCategoryName,
                             memo = row.memo,
-                            amountMinor = row.amountMinor,
+                            amountMinor = row.grossAmountMinor,
+                            settledMinor = row.settledMinor,
                             kind = CategoryKind.fromStorage(row.kind),
                             onClick = { onTransactionClick(row.id) },
                         )

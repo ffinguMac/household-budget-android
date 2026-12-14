@@ -355,7 +355,10 @@ private fun TriageBody(
                             style = MaterialTheme.typography.titleMedium,
                         )
                         Text(
-                            stringResource(R.string.auto_pending_suggest_hint),
+                            stringResource(
+                                if (current.reason == "PERSON_TRANSFER") R.string.auto_pending_suggest_settlement_hint
+                                else R.string.auto_pending_suggest_hint,
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

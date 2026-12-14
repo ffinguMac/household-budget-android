@@ -781,6 +781,24 @@ class AutoEntryRepositoryTest {
         assertNull(repo.suggestedCategoryId(pending().first { it.direction == "OUT" }))
     }
 
+    @Test fun personTransfer_in_suggestsSettlementCategory_butNeverAutoRecords() = runBlocking {
+        val settlement = leafId("INCOME", "수입", "정산금")
+        assertEquals(HandleOutcome.PENDING, handle(n(KBANK, "입금 30,000원", "김가짜 | 가짜통장(1234)", "s1", T0)))
+        val incoming = pending().single()
+        assertEquals("PERSON_TRANSFER", incoming.reason)
+        assertEquals(0, txCount())
+        assertEquals(settlement, repo.suggestedCategoryId(incoming))
+        // 보낸 쪽(출금)은 정산금이 아니다.
+        assertEquals(HandleOutcome.PENDING, personOut("s2", T0 + 3_600_000))
+        assertNull(repo.suggestedCategoryId(pending().single { it.direction == "OUT" }))
+    }
+
+    @Test fun personTransfer_in_withoutSettlementCategory_suggestsNothing() = runBlocking {
+        db.openHelper.writableDatabase.execSQL("DELETE FROM categories WHERE name = '정산금'")
+        handle(n(KBANK, "입금 30,000원", "김가짜 | 가짜통장(1234)", "s3", T0))
+        assertNull(repo.suggestedCategoryId(pending().single()))
+    }
+
     @Test fun personTransfer_resolve_learnsNothing_andDoesNotCascade() = runBlocking {
         personOut("p1", T0)
         personOut("p2", T0 + 86_400_000)

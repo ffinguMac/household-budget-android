@@ -15,7 +15,7 @@ object FixedCategories {
         FixedParent(CategoryKind.EXPENSE, "여가", "🎭", listOf("문화", "여행", "술/모임")),
         FixedParent(CategoryKind.EXPENSE, "기타", "📦", listOf("의료", "경조사/선물", "기타")),
         FixedParent(CategoryKind.EXPENSE, "유동 지출", "💸", listOf("기본")),
-        FixedParent(CategoryKind.INCOME, "수입", "💰", listOf("월급", "캐시백/이자", "용돈", "기타")),
+        FixedParent(CategoryKind.INCOME, "수입", "💰", listOf("월급", "캐시백/이자", "용돈", "정산금", "기타")),
         FixedParent(CategoryKind.SAVINGS, "저축", "🏦", listOf("적금", "투자", "연금", "청약", "기타")),
     )
 

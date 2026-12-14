@@ -183,7 +183,7 @@ class Migration6To7Test {
             ) { Triple(it.getString(0), it.getString(1), it.getString(2)) }.toSet()
         assertEquals(expected, actual)
         assertEquals(9L, db.long("SELECT COUNT(*) FROM categories WHERE parent_id IS NULL"))
-        assertEquals(31L, db.long("SELECT COUNT(*) FROM categories WHERE parent_id IS NOT NULL"))
+        assertEquals(32L, db.long("SELECT COUNT(*) FROM categories WHERE parent_id IS NOT NULL"))
     }
 
     private fun SupportSQLiteDatabase.txByAmount(amount: Long): Triple<String, String, String> =
