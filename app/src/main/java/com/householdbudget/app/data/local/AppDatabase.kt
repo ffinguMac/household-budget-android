@@ -397,8 +397,27 @@ abstract class AppDatabase : RoomDatabase() {
                         "CREATE INDEX IF NOT EXISTS `index_transactions_settles_transaction_id` " +
                             "ON `transactions` (`settles_transaction_id`)",
                     )
+                    ensureSettlementCategory(db)
                 }
             }
+
+        /**
+         * Adds the fixed 수입 > 정산금 leaf for databases created before it existed. Idempotent: a user
+         * who already made a 정산금 leaf (or a v6 upgrade that seeded it) keeps exactly one.
+         */
+        // shortcut: appended after the last sibling, so migrated DBs list it after 기타; reorder only if it matters
+        internal fun ensureSettlementCategory(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                INSERT INTO categories (name, kind, parent_id, sort_order, icon)
+                SELECT '정산금', 'INCOME', p.id,
+                       COALESCE((SELECT MAX(c.sort_order) + 1 FROM categories c WHERE c.parent_id = p.id), 0), NULL
+                FROM categories p
+                WHERE p.kind = 'INCOME' AND p.name = '수입' AND p.parent_id IS NULL
+                  AND NOT EXISTS (SELECT 1 FROM categories c WHERE c.parent_id = p.id AND c.name = '정산금')
+                """.trimIndent(),
+            )
+        }
 
         internal val ALL_MIGRATIONS: Array<Migration> =
             arrayOf(
