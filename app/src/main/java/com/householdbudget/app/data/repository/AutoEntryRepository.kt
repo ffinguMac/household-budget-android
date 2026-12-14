@@ -106,7 +106,7 @@ class AutoEntryRepository(
         val entry = AutoEntryEntity(
             logId = logId, packageName = pkg, occurredEpochDay = day, postedAtMs = n.postTimeMs,
             amountMinor = parsed.amountMinor, direction = parsed.direction.name,
-            merchant = parsed.merchant, merchantKey = key, status = AutoEntryStatus.PENDING,
+            merchant = parsed.displayName, merchantKey = key, status = AutoEntryStatus.PENDING,
         )
         if (sameKey == false || sameKeyTexts.isNotEmpty()) return pending(entry, ReviewReason.DUP_REPOST)
         val learned = if (key.isEmpty()) null else learnedRule(key, parsed.direction.name)

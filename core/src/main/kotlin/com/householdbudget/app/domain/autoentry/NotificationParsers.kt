@@ -2,7 +2,13 @@ package com.householdbudget.app.domain.autoentry
 
 enum class Direction { OUT, IN, REFUND, UNKNOWN }
 
-data class ParsedNotification(val amountMinor: Long, val direction: Direction, val merchant: String)
+/** merchant = 비교 키의 재료(지점 이름 포함), displayName = 메모에 적는 이름(대표 가게는 브랜드명). */
+data class ParsedNotification(
+    val amountMinor: Long,
+    val direction: Direction,
+    val merchant: String,
+    val displayName: String = merchant,
+)
 
 object NotificationParsers {
     const val KBANK_PACKAGE = "com.kbankwith.smartbank"
@@ -50,6 +56,7 @@ object NotificationParsers {
         Regex("""\(\d{3,4}\)"""),
         Regex("""[^\s|]*(?:통장|계좌)"""),
         Regex("""[^\s|]*승인(?:취소)?"""), // 신한체크승인, KB국민카드1234승인
+        Regex("""[^\s|]*가능금?액"""), // 출금가능액·결제가능액: 아래 키워드 제거가 앞글자만 지워 "가능액"이 남는 걸 막는다
         Regex("""[^\s|]*님(?=[\s,|]|$)"""),
         // 거래 키워드는 낱말 머리에 올 때만 지운다(가맹점 "가짜송금"은 남긴다).
         Regex(
@@ -67,6 +74,8 @@ object NotificationParsers {
     private val INSTITUTION = Regex("""카드|체크|은행|뱅크|금고|우체국|WOORI|HANABANK|^(?:신한|우리|하나|농협|기업|국민|KB국민|KB|NH|IBK)$""")
     private val PIECE_SEPARATOR = Regex("""[|\n⎸║]| / """)
     private val SPACES = Regex("""[\s　]+""")
+    // 메모에는 (주)·㈜·주식회사를 빼고 상호만 남긴다. 비교 키(MerchantNormalizer)는 원래부터 이걸 지운다.
+    private val COMPANY_MARKS = Regex("""\(주\)|㈜|주식회사""")
     private const val PIECE_TRIM = "[]<>·,.:-"
 
     const val TITLE_CAP = 200
@@ -107,7 +116,7 @@ object NotificationParsers {
         if ((direction == Direction.IN || reward) && hasGroupAccount(full, reward = reward)) return null
         val titleIsJustAppName = !AMOUNT.containsMatchIn(title) && directionOf(title) == Direction.UNKNOWN
         val merchant = extractName(if (titleIsJustAppName) body else full)
-        return ParsedNotification(amount, direction, merchant)
+        return ParsedNotification(amount, direction, merchant, MerchantBrands.brandOf(merchant) ?: merchant)
     }
 
     private fun hasGroupAccount(text: String, reward: Boolean = false, startIndex: Int = 0): Boolean =
@@ -174,7 +183,7 @@ object NotificationParsers {
     }
 
     private fun cleanPiece(raw: String): String {
-        val piece = raw.replace(SPACES, " ").trim { it.isWhitespace() || it in PIECE_TRIM }
+        val piece = raw.replace(COMPANY_MARKS, " ").replace(SPACES, " ").trim { it.isWhitespace() || it in PIECE_TRIM }
         val opens = piece.count { it == '(' }
         return when {
             opens != piece.count { it == ')' } -> piece.trim { it.isWhitespace() || it in "()" }
