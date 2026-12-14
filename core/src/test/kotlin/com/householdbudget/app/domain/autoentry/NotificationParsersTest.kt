@@ -128,4 +128,38 @@ class NotificationParsersTest {
 
     @Test fun labelWordInsideName_isNotALabel() =
         assertEquals("가짜상호저축", p("가짜은행", "출금 3,000원 | 가짜상호저축")?.merchant)
+
+    // 케이뱅크 승인 알림: "출금가능액" 잔액 줄에서 "출금"만 지워져 "가능액"이 상호명이 되던 버그.
+    @Test fun withdrawableBalanceLabel_isNotAMerchant() =
+        assertEquals("", p("케이뱅크", "승인 14,300원\n출금가능액 18,501원", NotificationParsers.KBANK_PACKAGE)?.merchant)
+
+    @Test fun companyMarks_areRemovedFromMerchant() {
+        listOf("(주)가짜상점", "㈜가짜상점", "가짜상점(주)", "주식회사 가짜상점", "(주) 가짜상점", "가짜상점 주식회사").forEach { name ->
+            assertEquals(name, "가짜상점", p("가짜카드", "승인 12,000원\n$name\n11/18 12:34")?.merchant)
+        }
+    }
+
+    @Test fun companyMarks_inSentenceName_areRemoved() =
+        assertEquals("가짜택시", p("토스 결제 완료", "21,379원 | 국민카드 \n(주)가짜택시에서 121 포인트 사용했어요.")?.merchant)
+
+    // 메모용 이름(displayName)만 브랜드로 줄고, 비교 키의 재료인 merchant는 지점 이름을 그대로 둔다.
+    @Test fun brandBranch_displayNameIsBrand_merchantKeepsBranch() {
+        val r = p("가짜카드", "승인 3,300원\n씨유창원대원룸점\n11/18 12:34")!!
+        assertEquals("씨유창원대원룸점", r.merchant)
+        assertEquals("CU", r.displayName)
+    }
+
+    @Test fun corporateBrandName_displayNameIsBrand() {
+        val r = p("가짜카드", "승인 3,300원\n(주)코리아세븐 창원\n11/18 12:34")!!
+        assertEquals("코리아세븐 창원", r.merchant)
+        assertEquals("세븐일레븐", r.displayName)
+    }
+
+    @Test fun unknownMerchant_displayNameEqualsMerchant() {
+        val r = p("가짜카드", "승인 3,300원\n가짜식당\n11/18 12:34")!!
+        assertEquals("가짜식당", r.displayName)
+    }
+
+    @Test fun withdrawableBalanceLabel_keepsRealMerchant() =
+        assertEquals("가짜식당", p("케이뱅크", "승인 14,300원\n가짜식당\n출금가능액 18,501원", NotificationParsers.KBANK_PACKAGE)?.merchant)
 }
