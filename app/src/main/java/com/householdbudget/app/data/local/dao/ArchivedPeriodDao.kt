@@ -27,12 +27,13 @@ interface ArchivedPeriodDao {
     @Query(
         """
         SELECT a.id, a.start_epoch_day, a.end_epoch_day, a.archived_at_epoch_ms,
-               COALESCE(SUM(CASE WHEN t.kind = 'INCOME'  THEN t.amount_minor ELSE 0 END), 0) AS total_income_minor,
-               COALESCE(SUM(CASE WHEN t.kind = 'EXPENSE' THEN t.amount_minor ELSE 0 END), 0) AS total_expense_minor,
-               COALESCE(SUM(CASE WHEN t.kind = 'SAVINGS' THEN t.amount_minor ELSE 0 END), 0) AS total_savings_minor
+               COALESCE(SUM(CASE WHEN t.kind = 'INCOME'  THEN $COUNTED_AMOUNT_SQL ELSE 0 END), 0) AS total_income_minor,
+               COALESCE(SUM(CASE WHEN t.kind = 'EXPENSE' THEN $COUNTED_AMOUNT_SQL ELSE 0 END), 0) AS total_expense_minor,
+               COALESCE(SUM(CASE WHEN t.kind = 'SAVINGS' THEN $COUNTED_AMOUNT_SQL ELSE 0 END), 0) AS total_savings_minor
         FROM archived_periods a
         LEFT JOIN transactions t
                ON t.occurred_epoch_day >= a.start_epoch_day AND t.occurred_epoch_day < a.end_epoch_day
+        LEFT JOIN categories c ON c.id = t.category_id
         GROUP BY a.id ORDER BY a.start_epoch_day DESC
         """,
     )

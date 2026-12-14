@@ -140,13 +140,55 @@ class BackupRepositoryTest {
         assertEquals(2, db.transactionDao().all().size)
     }
 
+    private suspend fun seedSettlement(): Pair<Long, Long> {
+        val custom = seed()
+        val expense = db.transactionDao().all().first { it.categoryId == custom }.id
+        val salary = db.categoryDao().findLeafByPath("INCOME", "수입", "월급")!!.id
+        val deposit = db.transactionDao().insert(
+            TransactionEntity(occurredEpochDay = 20_002, amountMinor = 2_000, kind = "INCOME", categoryId = salary, settlesTransactionId = expense),
+        )
+        return deposit to expense
+    }
+
+    @Test fun roundTrip_keepsSettlementLink() = runBlocking {
+        val (deposit, expense) = seedSettlement()
+        val json = repo.exportJson()
+        scramble()
+        assertEquals(RestoreResult.RESTORED, restoreText(json).getOrThrow())
+        assertEquals(expense, db.transactionDao().getById(deposit)!!.settlesTransactionId)
+        assertEquals(json, repo.exportJson())
+    }
+
+    // Backups from before settlement links (v11) have no such key: deposits restore unlinked.
+    @Test fun oldBackupWithoutSettlementLink_restoresUnlinked() = runBlocking {
+        val (deposit, _) = seedSettlement()
+        val old = JSONObject(repo.exportJson()).apply {
+            put("dbVersion", 11)
+            val txs = getJSONArray("transactions")
+            for (i in 0 until txs.length()) txs.getJSONObject(i).remove("settlesTransactionId")
+        }.toString()
+        assertEquals(RestoreResult.RESTORED, restoreText(old).getOrThrow())
+        assertEquals(3, db.transactionDao().all().size)
+        assertNull(db.transactionDao().getById(deposit)!!.settlesTransactionId)
+    }
+
+    @Test fun settlementLinkToMissingTransaction_isDropped() = runBlocking {
+        val (deposit, _) = seedSettlement()
+        val text = JSONObject(repo.exportJson()).apply {
+            val txs = getJSONArray("transactions")
+            for (i in 0 until txs.length()) txs.getJSONObject(i).takeIf { it.getLong("id") == deposit }?.put("settlesTransactionId", 9_999)
+        }.toString()
+        assertEquals(RestoreResult.RESTORED, restoreText(text).getOrThrow())
+        assertNull(db.transactionDao().getById(deposit)!!.settlesTransactionId)
+    }
+
     @Test fun export_hasHeaderAndLeavesOutNotificationsAndDisplayPrivacy() = runBlocking {
         seed()
         prefs.setAmountsHidden(true)
         val root = JSONObject(repo.exportJson())
         assertEquals("household-budget-backup", root.getString("format"))
         assertEquals(1, root.getInt("formatVersion"))
-        assertEquals(11, root.getInt("dbVersion"))
+        assertEquals(12, root.getInt("dbVersion"))
         assertEquals("2026-11-25T00:00:00Z", root.getString("exportedAt"))
         assertFalse(root.has("autoEntries") || root.has("notificationLog"))
         assertFalse(root.getJSONObject("prefs").has("amountsHidden"))
@@ -321,7 +363,7 @@ class BackupRepositoryTest {
             "malformed" to ("{not json" to BackupError.NOT_BACKUP),
             "wrong format" to (edit { put("format", "something-else") } to BackupError.NOT_BACKUP),
             "future format" to (edit { put("formatVersion", 2) } to BackupError.NEWER_VERSION),
-            "future db" to (edit { put("dbVersion", 12) } to BackupError.NEWER_VERSION),
+            "future db" to (edit { put("dbVersion", 13) } to BackupError.NEWER_VERSION),
             "dangling category" to (edit { firstTx(this).put("categoryId", 9_999) } to BackupError.DAMAGED),
             "duplicate tx id" to (edit { getJSONArray("transactions").getJSONObject(1).put("id", firstTx(this).getLong("id")) } to BackupError.DAMAGED),
             "duplicate category id" to (edit { getJSONArray("categories").getJSONObject(1).put("id", getJSONArray("categories").getJSONObject(0).getLong("id")) } to BackupError.DAMAGED),

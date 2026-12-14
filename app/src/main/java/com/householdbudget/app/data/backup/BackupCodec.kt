@@ -45,7 +45,7 @@ class BackupFormatException(val error: BackupError, detail: String) : Exception(
 object BackupCodec {
     const val FORMAT = "household-budget-backup"
     const val FORMAT_VERSION = 1
-    const val DB_VERSION = 11
+    const val DB_VERSION = 12
     const val MAX_BYTES = 20 * 1024 * 1024
     private const val MAX_AMOUNT = 999_999_999_999L
     private const val MAX_TOTAL = 999_999_999_999_999L
@@ -79,6 +79,7 @@ object BackupCodec {
                 JSONObject().put("id", it.id).put("occurredEpochDay", it.occurredEpochDay)
                     .put("amountMinor", it.amountMinor).put("kind", it.kind).put("categoryId", it.categoryId)
                     .put("memo", it.memo).put("source", it.source)
+                    .put("settlesTransactionId", it.settlesTransactionId ?: JSONObject.NULL)
             })
             .put("categoryBudgets", s.categoryBudgets.toArray {
                 JSONObject().put("categoryId", it.categoryId).put("monthlyAmountMinor", it.monthlyAmountMinor)
@@ -184,8 +185,11 @@ object BackupCodec {
                 categoryId = it.long("categoryId"),
                 memo = it.str("memo"),
                 source = it.str("source"),
+                // Backups before v12 have no such key → unlinked.
+                settlesTransactionId = if (it.has("settlesTransactionId")) it.longOrNull("settlesTransactionId") else null,
             )
         }
+        val txIds = transactions.mapTo(HashSet()) { it.id }
         checkUnique(transactions.map { it.id }, "transaction")
         transactions.forEach { t ->
             check(
@@ -278,7 +282,10 @@ object BackupCodec {
         return BackupSnapshot(
             prefs = prefs,
             categories = categories,
-            transactions = transactions,
+            // Links have no FK: one pointing at a missing transaction is dropped.
+            transactions = transactions.map { t ->
+                if (t.settlesTransactionId == null || t.settlesTransactionId in txIds) t else t.copy(settlesTransactionId = null)
+            },
             categoryBudgets = budgets,
             // 규칙은 외래 키가 없다: 없는 카테고리를 가리키면 버린다.
             merchantRules = rules.filter { it.categoryId == null || it.categoryId in byId },

@@ -47,7 +47,7 @@ object CsvExporter {
                 .append(csvCell(kind)).append(',')
                 .append(csvCell(parent)).append(',')
                 .append(csvCell(leaf)).append(',')
-                .append(row.amountMinor.toString()).append(',')
+                .append(row.grossAmountMinor.toString()).append(',')
                 .append(csvCell(row.memo))
                 .append("\r\n")
         }
