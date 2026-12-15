@@ -87,7 +87,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.householdbudget.app.R
-import com.householdbudget.app.data.local.model.TransactionWithCategoryRow
 import com.householdbudget.app.data.repository.BudgetRepository
 import com.householdbudget.app.domain.CategoryKind
 import com.householdbudget.app.ui.BudgetViewModel
@@ -138,7 +137,6 @@ fun EditTransactionScreen(
     val childrenByParent by budgetViewModel.childrenByParent.collectAsStateWithLifecycle()
     val hiddenLeafIds by budgetViewModel.hiddenCustomLeafIds.collectAsStateWithLifecycle()
     val recentIdsByKind by vm.recentCategoryIdsByKind.collectAsStateWithLifecycle()
-    val settlementCandidates by vm.settlementCandidates.collectAsStateWithLifecycle()
     val today = remember { LocalDate.now(ZoneId.of("Asia/Seoul")) }
 
     val parents = parentsByKind[ui.kind].orEmpty()
@@ -455,14 +453,6 @@ fun EditTransactionScreen(
                         }
                     },
                 )
-
-                if (transactionId != null && ui.kind == CategoryKind.INCOME) {
-                    SettlementPicker(
-                        selectedId = ui.settlesTransactionId,
-                        candidates = settlementCandidates,
-                        onSelect = vm::setSettlesTransactionId,
-                    )
-                }
             }
         }
     }
@@ -573,84 +563,6 @@ fun EditTransactionScreen(
 }
 
 /** "오늘 · 11.22 (일)". 오늘·어제·미래가 아니면 날짜만. */
-/** "어떤 지출의 정산인가요?": links this income to one of the recent expenses, or clears the link. */
-@Composable
-private fun SettlementPicker(
-    selectedId: Long?,
-    candidates: List<TransactionWithCategoryRow>,
-    onSelect: (Long?) -> Unit,
-) {
-    var expanded by remember { mutableStateOf(false) }
-    @Composable
-    fun label(row: TransactionWithCategoryRow) =
-        stringResource(
-            R.string.edit_settlement_item,
-            LocalDate.ofEpochDay(row.occurredEpochDay).formatShortDayLabel(),
-            row.memo.trim().ifEmpty { row.categoryName },
-            row.grossAmountMinor.formatWon(),
-        )
-    val selected = candidates.firstOrNull { it.id == selectedId }
-    Column(Modifier.padding(top = Space.sm), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-        Text(
-            text = stringResource(R.string.edit_settlement_title),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Box {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .clip(MaterialTheme.shapes.small)
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .clickable(role = Role.DropdownList) { expanded = true }
-                    .padding(horizontal = Space.lg),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text =
-                        when {
-                            selectedId == null -> stringResource(R.string.edit_settlement_none)
-                            selected != null -> label(selected)
-                            else -> stringResource(R.string.edit_settlement_linked)
-                        },
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                )
-                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null)
-            }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.edit_settlement_none)) },
-                    onClick = {
-                        onSelect(null)
-                        expanded = false
-                    },
-                )
-                if (candidates.isEmpty()) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.edit_settlement_empty)) },
-                        onClick = {},
-                        enabled = false,
-                    )
-                }
-                candidates.forEach { row ->
-                    DropdownMenuItem(
-                        text = { Text(label(row)) },
-                        onClick = {
-                            onSelect(row.id)
-                            expanded = false
-                        },
-                        trailingIcon = if (row.id == selectedId) ({ Icon(Icons.Rounded.Check, contentDescription = null) }) else null,
-                    )
-                }
-            }
-        }
-    }
-}
-
 @Composable
 private fun datePillLabel(date: LocalDate, today: LocalDate): String {
     val short = date.formatShortDayLabel()

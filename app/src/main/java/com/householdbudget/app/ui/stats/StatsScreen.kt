@@ -838,8 +838,7 @@ private fun TransactionsSheet(
                             categoryName = row.categoryName,
                             parentCategoryName = row.parentCategoryName,
                             memo = row.memo,
-                            amountMinor = row.grossAmountMinor,
-                            settledMinor = row.settledMinor,
+                            amountMinor = row.amountMinor,
                             kind = CategoryKind.fromStorage(row.kind),
                             dateLabel = LocalDate.ofEpochDay(row.occurredEpochDay).formatShortDayLabel(),
                         )

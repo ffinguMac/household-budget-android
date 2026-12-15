@@ -83,52 +83,6 @@ class EditTransactionViewModelTest {
         assertEquals(day.toEpochDay(), saved)
     }
 
-    private fun amountOf(id: Long) = runBlocking { db.transactionDao().getById(id)!!.amountMinor }
-
-    // The list row carries the net amount; the edit screen must load and save the recorded (gross) amount.
-    @Test fun editingSettledExpense_keepsGrossAmount() {
-        val salary = runBlocking { db.categoryDao().findLeafByPath("INCOME", "수입", "월급")!!.id }
-        val day = LocalDate.of(2026, 11, 1)
-        val dinner = runBlocking { repo.insertTransaction(day, 40_000, leafId, "회식") }
-        val deposit = runBlocking { repo.insertTransaction(day, 30_000, salary, "") }
-        runBlocking { repo.setSettlement(deposit, dinner) }
-        val vm = EditTransactionViewModel(repo, dinner)
-        idle()
-        assertEquals("40000", vm.uiState.value.amountText)
-        assertFalse(vm.hasUnsavedChanges())
-        vm.save({}, {})
-        idle()
-        assertEquals(40_000L, amountOf(dinner))
-        assertEquals(10_000L, runBlocking { repo.getTransaction(dinner)!!.amountMinor })
-    }
-
-    private fun linkOf(id: Long) = runBlocking { db.transactionDao().getById(id)!!.settlesTransactionId }
-
-    @Test fun editingIncome_setsAndClearsSettlementLink() {
-        val salary = runBlocking { db.categoryDao().findLeafByPath("INCOME", "수입", "월급")!!.id }
-        val day = LocalDate.of(2026, 11, 2)
-        val dinner = runBlocking { repo.insertTransaction(day.minusDays(1), 40_000, leafId, "회식") }
-        val deposit = runBlocking { repo.insertTransaction(day, 30_000, salary, "") }
-
-        val vm = EditTransactionViewModel(repo, deposit)
-        idle()
-        assertNull(vm.uiState.value.settlesTransactionId)
-        vm.setSettlesTransactionId(dinner)
-        assertTrue(vm.hasUnsavedChanges())
-        vm.save({}, {})
-        idle()
-        assertEquals(dinner, linkOf(deposit))
-        assertEquals(30_000L, amountOf(deposit))
-
-        val again = EditTransactionViewModel(repo, deposit)
-        idle()
-        assertEquals(dinner, again.uiState.value.settlesTransactionId)
-        again.setSettlesTransactionId(null)
-        again.save({}, {})
-        idle()
-        assertNull(linkOf(deposit))
-    }
-
     @Test fun save_invalid_doesNotLockButton() {
         val vm = EditTransactionViewModel(repo, null)
         var invalid = 0

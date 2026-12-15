@@ -34,6 +34,4 @@
     <string name="disclosure_agree">동의하고 켜기</string>
     <string name="disclosure_later">나중에</string>
     <string name="disclosure_save_failed">동의를 저장하지 못했어요. 다시 시도해 주세요.</string>
-    <!-- TransactionRow: expense that friends paid back -->
-    <string name="row_settled_note">정산 %1$s 받음</string>
 </resources>
