@@ -247,16 +247,9 @@ class AutoEntryRepository(
         }
     }
 
-    /**
-     * 이 가맹점에 배운 규칙의 카테고리(기록 안 함 규칙이면 null).
-     * 사람이 보낸 입금은 배우지 않고, 누른 한 번으로 정리할 수 있게 수입 > 정산금만 추천한다(자동 기록은 하지 않는다).
-     */
-    suspend fun suggestedCategoryId(entry: AutoEntryEntity): Long? = when {
-        entry.merchantKey.isEmpty() -> null
-        entry.reason == ReviewReason.PERSON_TRANSFER.name ->
-            if (entry.direction == Direction.IN.name) categoryDao.findLeafByPath(CategoryKind.INCOME.storage, "수입", "정산금")?.id else null
-        else -> ruleDao.getByKey(entry.merchantKey, entry.direction)?.categoryId
-    }
+    /** 이 가맹점에 배운 규칙의 카테고리(기록 안 함 규칙이면 null). */
+    suspend fun suggestedCategoryId(entry: AutoEntryEntity): Long? =
+        if (entry.merchantKey.isEmpty() || entry.reason == ReviewReason.PERSON_TRANSFER.name) null else ruleDao.getByKey(entry.merchantKey, entry.direction)?.categoryId
 
     private suspend fun upsertRule(entry: AutoEntryEntity, categoryId: Long?, ask: Boolean) {
         ruleDao.upsert(
