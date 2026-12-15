@@ -30,8 +30,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PendingActions
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -60,6 +64,7 @@ import com.householdbudget.app.R
 import com.householdbudget.app.data.local.entity.AutoEntryEntity
 import com.householdbudget.app.data.local.entity.CategoryEntity
 import com.householdbudget.app.domain.CategoryKind
+import com.householdbudget.app.domain.autoentry.DutchSplit
 import com.householdbudget.app.ui.BudgetViewModel
 import com.householdbudget.app.ui.components.FitText
 import com.householdbudget.app.ui.components.AppTopBar
@@ -141,12 +146,12 @@ fun PendingReviewScreen(
         }
     }
 
-    fun resolve(leafId: Long?, autoRecord: Boolean) {
+    fun resolve(leafId: Long?, autoRecord: Boolean, split: DutchSplit?) {
         val entry = state.current ?: return
         lockedAction {
             val done =
                 try {
-                    repo.resolvePending(entry.id, leafId, autoRecord)
+                    repo.resolvePending(entry.id, leafId, autoRecord, split)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: IllegalStateException) {
@@ -217,7 +222,7 @@ private fun TriageBody(
     upNext: List<AutoEntryEntity>,
     suggestedCategoryId: suspend (AutoEntryEntity) -> Long?,
     autoRecordDefault: suspend (AutoEntryEntity) -> Boolean,
-    onResolve: (leafId: Long?, autoRecord: Boolean) -> Unit,
+    onResolve: (leafId: Long?, autoRecord: Boolean, split: DutchSplit?) -> Unit,
     onDefer: () -> Unit,
     onCategoryDeleted: (oldId: Long, newId: Long) -> Unit,
 ) {
@@ -234,6 +239,11 @@ private fun TriageBody(
     var autoRecord by remember(current.id) { mutableStateOf(true) }
     LaunchedEffect(current.id) { autoRecord = autoRecordDefault(current) }
     val learnable = current.merchant.isNotBlank() && current.reason in AUTO_RECORD_CHOICE_REASONS
+    // 더치페이: 지출로 기록할 때만, 체크하면 인원수로 나눈 내 몫만 이 한 건에 기록한다.
+    var dutch by remember(current.id) { mutableStateOf(false) }
+    var people by remember(current.id) { mutableIntStateOf(DutchSplit.MIN_PEOPLE) }
+    val dutchSplit = DutchSplit(people, stringResource(R.string.auto_pending_dutch_memo, people))
+    val split = if (dutch && kind == CategoryKind.EXPENSE) dutchSplit else null
 
     val scroll = rememberScrollState()
     LaunchedEffect(current.id) { scroll.scrollTo(0) }
@@ -334,6 +344,48 @@ private fun TriageBody(
             }
         }
 
+        if (kind == CategoryKind.EXPENSE) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .toggleable(value = dutch, role = Role.Checkbox, onValueChange = { dutch = it })
+                        .heightIn(min = 56.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Space.md),
+                ) {
+                    Checkbox(checked = dutch, onCheckedChange = null)
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.auto_pending_dutch), style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            stringResource(R.string.auto_pending_dutch_off),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                if (dutch) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                        IconButton(onClick = { people = (people - 1).coerceAtLeast(DutchSplit.MIN_PEOPLE) }, enabled = people > DutchSplit.MIN_PEOPLE) {
+                            Icon(Icons.Rounded.Remove, contentDescription = stringResource(R.string.auto_pending_dutch_less))
+                        }
+                        Text(stringResource(R.string.auto_pending_dutch_people, people), style = MaterialTheme.typography.titleMedium)
+                        IconButton(onClick = { people = (people + 1).coerceAtMost(DutchSplit.MAX_PEOPLE) }, enabled = people < DutchSplit.MAX_PEOPLE) {
+                            Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.auto_pending_dutch_more))
+                        }
+                    }
+                    Text(
+                        stringResource(
+                            R.string.auto_pending_dutch_share,
+                            dutchSplit.share(current.amountMinor).displayWon(), current.amountMinor.displayWon(), people,
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        }
+
         // 항목이 바뀌면 추천과 펼쳐 둔 대분류를 새로 시작한다.
         key(current.id) {
             val suggestedId = produceState<Long?>(null, deleteCount) {
@@ -343,7 +395,7 @@ private fun TriageBody(
             val suggestion = suggestedId?.let { id -> leafLabel(categories, id)?.let { id to it } }
             if (suggestion != null) {
                 Surface(
-                    onClick = { onResolve(suggestion.first, autoRecord) },
+                    onClick = { onResolve(suggestion.first, autoRecord, split) },
                     shape = MaterialTheme.shapes.small,
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
@@ -355,10 +407,7 @@ private fun TriageBody(
                             style = MaterialTheme.typography.titleMedium,
                         )
                         Text(
-                            stringResource(
-                                if (current.reason == "PERSON_TRANSFER") R.string.auto_pending_suggest_settlement_hint
-                                else R.string.auto_pending_suggest_hint,
-                            ),
+                            stringResource(R.string.auto_pending_suggest_hint),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -371,7 +420,7 @@ private fun TriageBody(
                     parents = parentsByKind[kind].orEmpty(),
                     childrenByParent = childrenByParent,
                     selectedLeafId = null,
-                    onLeafSelected = { onResolve(it.id, autoRecord) },
+                    onLeafSelected = { onResolve(it.id, autoRecord, split) },
                     onMore = { showCategorySheet = true },
                     hiddenLeafIds = hiddenLeafIds,
                     onAddCustom = { customRequest = CustomCategoryRequest.Add(it) },
@@ -396,7 +445,7 @@ private fun TriageBody(
         }
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(onClick = { onResolve(null, autoRecord) }, modifier = Modifier.heightIn(min = 48.dp)) {
+            TextButton(onClick = { onResolve(null, autoRecord, null) }, modifier = Modifier.heightIn(min = 48.dp)) {
                 Text(
                     stringResource(R.string.auto_skip),
                     style = MaterialTheme.typography.bodyLarge,
@@ -416,7 +465,7 @@ private fun TriageBody(
             selectedLeafId = null,
             onLeafSelected = {
                 showCategorySheet = false
-                onResolve(it.id, autoRecord)
+                onResolve(it.id, autoRecord, split)
             },
             onDismiss = { showCategorySheet = false },
             onEditCustom = { customRequest = CustomCategoryRequest.Edit(it) },
@@ -427,7 +476,7 @@ private fun TriageBody(
         request = customRequest,
         budgetViewModel = budgetViewModel,
         onDismiss = { customRequest = null },
-        onCreated = { onResolve(it.id, autoRecord) },
+        onCreated = { onResolve(it.id, autoRecord, split) },
         onDeleted = { deleted, movedTo ->
             deleteCount++
             onCategoryDeleted(deleted.id, movedTo.id)

@@ -10,13 +10,10 @@ import com.householdbudget.app.data.repository.BudgetRepository
 import com.householdbudget.app.domain.CategoryKind
 import java.time.LocalDate
 import java.time.ZoneId
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -29,8 +26,6 @@ data class EditTransactionUiState(
     val parentId: Long? = null,
     val categoryId: Long? = null,
     val memo: String = "",
-    /** Income only: the expense this deposit repays (null = none). */
-    val settlesTransactionId: Long? = null,
     val isSaving: Boolean = false,
     /** 수정 모드에서 서버(로컬) 로드 완료 여부 */
     val loadFinished: Boolean = false,
@@ -44,7 +39,6 @@ data class EditTransactionUiState(
         get() = amountMinor > 0L && categoryId != null
 }
 
-@OptIn(ExperimentalCoroutinesApi::class)
 class EditTransactionViewModel(
     private val repository: BudgetRepository,
     private val transactionId: Long?,
@@ -99,13 +93,11 @@ class EditTransactionViewModel(
                     val loaded =
                         EditTransactionUiState(
                             date = LocalDate.ofEpochDay(row.occurredEpochDay),
-                            // Gross: the row's amountMinor is net of settlements and must never be saved back.
-                            amountText = row.grossAmountMinor.toString(),
+                            amountText = row.amountMinor.toString(),
                             kind = CategoryKind.fromStorage(row.kind),
                             parentId = row.parentCategoryId,
                             categoryId = row.categoryId,
                             memo = row.memo,
-                            settlesTransactionId = row.settlesTransactionId,
                             loadFinished = true,
                         )
                     loadedSnapshot = loaded
@@ -169,18 +161,6 @@ class EditTransactionViewModel(
         _uiState.update { it.copy(memo = value) }
     }
 
-    fun setSettlesTransactionId(expenseId: Long?) {
-        _uiState.update { it.copy(settlesTransactionId = expenseId) }
-    }
-
-    /** Expenses this income can settle, around the chosen date. Empty unless editing an income. */
-    val settlementCandidates: StateFlow<List<TransactionWithCategoryRow>> =
-        _uiState
-            .map { it.date.toEpochDay() }
-            .distinctUntilChanged()
-            .flatMapLatest { day -> repository.observeSettlementCandidates(day) }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
     /**
      * 닫기 전에 확인 다이얼로그가 필요한지 판단.
      * 신규: 금액이나 메모를 입력했으면 true.
@@ -196,8 +176,7 @@ class EditTransactionViewModel(
                 s.amountText != base.amountText ||
                 s.kind != base.kind ||
                 s.categoryId != base.categoryId ||
-                s.memo != base.memo ||
-                s.settlesTransactionId != base.settlesTransactionId
+                s.memo != base.memo
         }
     }
 
@@ -228,7 +207,6 @@ class EditTransactionViewModel(
                         categoryId = categoryId,
                         memo = s.memo,
                     )
-                    if (s.kind == CategoryKind.INCOME) repository.setSettlement(transactionId, s.settlesTransactionId)
                 }
                 onSuccess() // 성공 뒤에도 isSaving을 풀지 않는다: 화면이 닫히는 동안 중복 탭 방지
             } catch (e: Throwable) {

@@ -24,9 +24,4 @@
     <string name="edit_save_amount">%1$s 저장</string>
     <string name="category_picker_more">더 보기</string>
     <string name="category_picker_back">‹ %1$s</string>
-    <string name="edit_settlement_title">어떤 지출의 정산인가요?</string>
-    <string name="edit_settlement_none">연결 안 함</string>
-    <string name="edit_settlement_linked">연결된 지출</string>
-    <string name="edit_settlement_empty">최근 14일 지출이 없어요</string>
-    <string name="edit_settlement_item">%1$s · %2$s · %3$s</string>
 </resources>

@@ -17,17 +17,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.householdbudget.app.R
 import com.householdbudget.app.domain.CategoryKind
 import com.householdbudget.app.ui.theme.Space
 import com.householdbudget.app.ui.theme.categoryStyleOf
 import com.householdbudget.app.ui.theme.kindAccent
 import com.householdbudget.app.ui.util.displaySignedWon
-import com.householdbudget.app.ui.util.displayWon
 
 /**
  * 거래 한 줄. 아바타(대분류 이모지) + 제목(가맹점·메모)/보조줄(카테고리) + 금액.
@@ -39,7 +36,6 @@ import com.householdbudget.app.ui.util.displayWon
  * @param memo 비어 있으면 보조줄에 표시하지 않음
  * @param dateLabel null 이면 보조줄에 날짜 표시하지 않음 (날짜별 그룹 목록에서는 null)
  * @param onClick null 이면 클릭 불가 + ripple 없음
- * @param settledMinor Settlement received for this expense; shows a small note when > 0.
  */
 @Composable
 fun TransactionRow(
@@ -51,7 +47,6 @@ fun TransactionRow(
     dateLabel: String? = null,
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
-    settledMinor: Long = 0,
 ) {
     val (title, supporting) = transactionRowTexts(categoryName, parentCategoryName, memo, dateLabel)
 
@@ -100,14 +95,6 @@ fun TransactionRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (settledMinor > 0) {
-                Text(
-                    text = stringResource(R.string.row_settled_note, settledMinor.displayWon()),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
                 )
             }
         }
