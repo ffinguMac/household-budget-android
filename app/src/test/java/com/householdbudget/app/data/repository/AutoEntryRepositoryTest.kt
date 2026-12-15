@@ -11,6 +11,7 @@ import com.householdbudget.app.data.local.entity.NotificationLogEntity
 import com.householdbudget.app.data.local.entity.TransactionEntity
 import com.householdbudget.app.data.local.entity.TransactionSource
 import com.householdbudget.app.data.preferences.UserPreferencesRepository
+import com.householdbudget.app.domain.autoentry.DutchSplit
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -324,6 +325,46 @@ class AutoEntryRepositoryTest {
         handle(n(CARD, "가짜카드", "승인 4,500원\n가짜커피"))
         val p = pending().single()
         assertEquals(listOf(p.id), repo.resolvePending(p.id, null).map { it.id })
+    }
+
+    // ---- 더치페이: 확인한 그 건의 거래에만 내 몫(반올림)을 기록한다
+    private val dutch3 = DutchSplit(3, "(3명 더치)")
+
+    @Test fun dutch_recordsMyShareAndMemo_butKeepsTheOriginalEntryAmount() = runBlocking {
+        shopOut(amount = "10,001")
+        val id = pending().single().id
+        repo.resolvePending(id, leafId("EXPENSE", "유동 지출", "기본"), dutch = dutch3)
+        assertEquals(3_334L, lastTx().amountMinor)
+        assertEquals("가짜상회 (3명 더치)", lastTx().memo)
+        assertEquals(10_001L, db.autoEntryDao().getById(id)!!.amountMinor)
+    }
+
+    @Test fun dutch_returnsTheRecordedShareForTheDoneScreen() = runBlocking {
+        shopOut()
+        val shown = repo.resolvePending(pending().single().id, leafId("EXPENSE", "유동 지출", "기본"), dutch = dutch3).single()
+        assertEquals(10_000L, shown.amountMinor)
+        assertEquals("가짜상회 (3명 더치)", shown.merchant)
+    }
+
+    @Test fun dutch_doesNotSplitTheCascadedEntriesOfTheSameMerchant() = runBlocking {
+        shopOut()
+        shopOut("k2", T0 + 86_400_000)
+        repo.resolvePending(pending().first().id, leafId("EXPENSE", "유동 지출", "기본"), dutch = dutch3)
+        val amounts = db.transactionDao().all().map { it.amountMinor }.sorted()
+        assertEquals(listOf(10_000L, 30_000L), amounts)
+    }
+
+    @Test fun dutch_isIgnoredForIncomeCategories() = runBlocking {
+        shopIn()
+        repo.resolvePending(pending().single().id, leafId("INCOME", "수입", "월급"), dutch = dutch3)
+        assertEquals(50_000L, lastTx().amountMinor)
+        assertEquals("가짜상회", lastTx().memo)
+    }
+
+    @Test fun dutch_skipRecordsNothing() = runBlocking {
+        shopOut()
+        repo.resolvePending(pending().single().id, null, dutch = dutch3)
+        assertEquals(0, txCount())
     }
 
     @Test fun resolvePending_notPending_returnsEmpty() = runBlocking {

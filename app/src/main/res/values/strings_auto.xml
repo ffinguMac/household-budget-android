@@ -76,4 +76,11 @@
     <string name="auto_health_battery_optimized">지금은 배터리 사용이 제한될 수 있어요</string>
     <string name="auto_health_nudge_title">자동 기록이 멈춘 것 같아요</string>
     <string name="auto_health_nudge_text">눌러서 확인해 주세요</string>
+    <string name="auto_pending_dutch">더치페이</string>
+    <string name="auto_pending_dutch_off">체크하면 인원수로 나눈 내 몫만 기록해요</string>
+    <string name="auto_pending_dutch_share">내 몫 %1$s (%2$s ÷ %3$d명, 원 단위 반올림)</string>
+    <string name="auto_pending_dutch_people">%1$d명</string>
+    <string name="auto_pending_dutch_less">인원 줄이기</string>
+    <string name="auto_pending_dutch_more">인원 늘리기</string>
+    <string name="auto_pending_dutch_memo">(%1$d명 더치)</string>
 </resources>

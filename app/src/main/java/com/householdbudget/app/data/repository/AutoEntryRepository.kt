@@ -12,6 +12,7 @@ import com.householdbudget.app.data.local.entity.TransactionSource
 import com.householdbudget.app.data.local.model.MerchantRuleRow
 import com.householdbudget.app.domain.CategoryKind
 import com.householdbudget.app.domain.autoentry.AutoClassifier
+import com.householdbudget.app.domain.autoentry.DutchSplit
 import com.householdbudget.app.domain.autoentry.Decision
 import com.householdbudget.app.domain.autoentry.Direction
 import com.householdbudget.app.domain.autoentry.LearnedRule
@@ -185,11 +186,13 @@ class AutoEntryRepository(
     }
 
     /** 거래(출처 AUTO)를 넣고 항목을 REGISTERED로 바꾼다. 등록하는 모든 경로가 여기를 지난다. */
-    private suspend fun register(entry: AutoEntryEntity, leaf: CategoryEntity) {
+    private suspend fun register(entry: AutoEntryEntity, leaf: CategoryEntity, dutch: DutchSplit? = null) {
         val txId = transactionDao.insert(
             TransactionEntity(
-                occurredEpochDay = entry.occurredEpochDay, amountMinor = entry.amountMinor,
-                kind = leaf.kind, categoryId = leaf.id, memo = entry.merchant, source = TransactionSource.AUTO,
+                occurredEpochDay = entry.occurredEpochDay,
+                amountMinor = dutch?.share(entry.amountMinor) ?: entry.amountMinor,
+                kind = leaf.kind, categoryId = leaf.id, memo = dutch?.memoFor(entry.merchant) ?: entry.merchant,
+                source = TransactionSource.AUTO,
             ),
         )
         entryDao.update(entry.copy(status = AutoEntryStatus.REGISTERED, transactionId = txId))
@@ -213,23 +216,34 @@ class AutoEntryRepository(
     /**
      * categoryId == null 이면 기록 안 함. 반환값은 이번에 정리된 항목(누른 항목 먼저)의 정리 전 모습. 대기 중이 아니면 빈 목록.
      * [autoRecord] false = 이 가맹점은 앞으로도 매번 묻는다(고른 카테고리는 추천으로만 남고, 같은 가맹점 대기 항목도 따로 묻는다).
+     * [dutch] 지출 카테고리일 때만, 누른 이 한 건의 거래에 내 몫(총액 ÷ 인원수)과 메모 표시를 기록한다. 이때 반환 목록의 첫 항목은
+     * 정리 화면에 보여 줄 기록된 몫·메모로 바뀌어 있다(DB의 대기 항목 금액은 그대로).
      */
-    suspend fun resolvePending(entryId: Long, categoryId: Long?, autoRecord: Boolean = true): List<AutoEntryEntity> = mutex.withLock {
+    suspend fun resolvePending(
+        entryId: Long,
+        categoryId: Long?,
+        autoRecord: Boolean = true,
+        dutch: DutchSplit? = null,
+    ): List<AutoEntryEntity> = mutex.withLock {
         database.withTransaction {
             val entry = entryDao.getById(entryId)?.takeIf { it.status == AutoEntryStatus.PENDING }
                 ?: return@withTransaction emptyList()
             val leaf = categoryId?.let { categoryDao.getById(it) ?: error("Category not found: $it") }
-            val apply: suspend (AutoEntryEntity) -> Unit = { e ->
-                if (leaf == null) entryDao.update(e.copy(status = AutoEntryStatus.IGNORED)) else register(e, leaf)
+            val apply: suspend (AutoEntryEntity, DutchSplit?) -> Unit = { e, split ->
+                if (leaf == null) entryDao.update(e.copy(status = AutoEntryStatus.IGNORED)) else register(e, leaf, split)
             }
-            apply(entry)
-            if (entry.merchantKey.isEmpty() || entry.reason !in LEARNABLE_REASONS) return@withTransaction listOf(entry)
+            // 나누기는 지출 카테고리에서 확인한 이 한 건에만 적용한다(같은 가게의 연쇄 기록·배운 규칙은 전액).
+            val split = dutch?.takeIf { leaf?.kind == CategoryKind.EXPENSE.storage }
+            apply(entry, split)
+            // 정리 화면에는 실제로 기록된 내 몫과 메모를 보여 준다(DB의 대기 항목 금액은 그대로).
+            val shown = split?.let { entry.copy(amountMinor = it.share(entry.amountMinor), merchant = it.memoFor(entry.merchant)) } ?: entry
+            if (entry.merchantKey.isEmpty() || entry.reason !in LEARNABLE_REASONS) return@withTransaction listOf(shown)
             upsertRule(entry, categoryId, ask = !autoRecord)
-            if (!autoRecord) return@withTransaction listOf(entry)
+            if (!autoRecord) return@withTransaction listOf(shown)
             val cascaded = entryDao.listPendingByMerchantKey(entry.merchantKey, entry.direction)
                 .filter { it.reason in LEARNABLE_REASONS }
-            cascaded.forEach { apply(it) }
-            listOf(entry) + cascaded
+            cascaded.forEach { apply(it, null) }
+            listOf(shown) + cascaded
         }
     }
 
