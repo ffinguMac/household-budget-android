@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.EventRepeat
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -94,6 +95,7 @@ fun SettingsScreen(
     onOpenRecurring: (() -> Unit)? = null,
     onExportCsv: (() -> Unit)? = null,
     onOpenBackup: (() -> Unit)? = null,
+    onOpenHelp: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val container = remember(context) {
@@ -355,6 +357,15 @@ fun SettingsScreen(
                         title = stringResource(R.string.backup_title),
                         subtitle = stringResource(R.string.backup_row_subtitle),
                         onClick = onOpenBackup,
+                    )
+                }
+                if (onOpenHelp != null) {
+                    SettingsRowDivider()
+                    SettingsActionRow(
+                        icon = Icons.Filled.Info,
+                        title = stringResource(R.string.help_title),
+                        subtitle = stringResource(R.string.help_row_subtitle),
+                        onClick = onOpenHelp,
                     )
                 }
             }
