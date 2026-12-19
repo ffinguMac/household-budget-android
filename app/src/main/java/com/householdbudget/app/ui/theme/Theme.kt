@@ -82,7 +82,7 @@ private val DarkBlueScheme =
         scrim = Color.Black,
     )
 
-/** 시스템 다크모드는 따르지 않는다 — 사용자가 고른 테마(dark)가 우선. */
+/** dark 는 호출하는 쪽이 정한다(휴대폰 설정 따라가기 또는 직접 고른 값). */
 @Composable
 fun HouseholdBudgetTheme(dark: Boolean = false, content: @Composable () -> Unit) {
     MaterialTheme(

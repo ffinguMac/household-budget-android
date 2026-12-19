@@ -114,6 +114,7 @@ fun SettingsScreen(
     val reminderEnabled by prefs.reminderEnabled.collectAsStateWithLifecycle(initialValue = false)
     val reminderHour by prefs.reminderHour.collectAsStateWithLifecycle(initialValue = 21)
     val darkTheme by prefs.darkTheme.collectAsStateWithLifecycle(initialValue = false)
+    val followSystem by prefs.followSystemTheme.collectAsStateWithLifecycle(initialValue = true)
     val amountsHidden = LocalAmountsHidden.current
     val cashBalance by remember(repository) { repository.observeCashBalance() }.collectAsStateWithLifecycle(initialValue = 0L)
 
@@ -208,7 +209,13 @@ fun SettingsScreen(
                 SettingsActionRow(
                     icon = Icons.Rounded.Palette,
                     title = stringResource(R.string.settings_theme_title),
-                    subtitle = stringResource(if (darkTheme) R.string.settings_theme_dark else R.string.settings_theme_light),
+                    subtitle = stringResource(
+                        when {
+                            followSystem -> R.string.settings_theme_system
+                            darkTheme -> R.string.settings_theme_dark
+                            else -> R.string.settings_theme_light
+                        },
+                    ),
                     onClick = { showThemeSheet = true },
                 )
                 if (onOpenBudget != null) {
@@ -443,16 +450,18 @@ fun SettingsScreen(
                     .padding(bottom = Space.xxxl)
                     .selectableGroup(),
             ) {
-                listOf(false to R.string.settings_theme_light, true to R.string.settings_theme_dark).forEach { (isDark, label) ->
+                // null = 휴대폰 설정 따라가기
+                listOf(null to R.string.settings_theme_system, false to R.string.settings_theme_light, true to R.string.settings_theme_dark).forEach { (isDark, label) ->
+                    val picked = if (isDark == null) followSystem else !followSystem && darkTheme == isDark
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 56.dp)
                             .selectable(
-                                selected = darkTheme == isDark,
+                                selected = picked,
                                 role = Role.RadioButton,
                                 onClick = {
-                                    scope.launch { prefs.setDarkTheme(isDark) }
+                                    scope.launch { if (isDark == null) prefs.setFollowSystemTheme() else prefs.setDarkTheme(isDark) }
                                     showThemeSheet = false
                                 },
                             )
@@ -465,7 +474,7 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f),
                         )
-                        if (darkTheme == isDark) {
+                        if (picked) {
                             Icon(Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         }
                     }
