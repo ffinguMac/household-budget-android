@@ -2,6 +2,8 @@
 <resources>
     <string name="help_title">사용 방법</string>
     <string name="help_row_subtitle">처음 쓰는 분을 위한 안내예요</string>
+    <string name="help_swipe_hint">옆으로 넘기면 다음 안내가 나와요</string>
+    <string name="help_page_count">%1$d / %2$d</string>
 
     <string name="help_start_title">1. 시작하기</string>
     <string name="help_start_body">처음 열면 월급 받는 날을 물어봐요. 이 날을 기준으로 \'한 달\'이 나뉘어요. 예를 들어 25일이면 25일부터 다음 달 24일까지가 한 달이에요.\n주말·공휴일이면 앞 평일로, 31일이 없는 달은 말일로 맞춰요.\n나중에 바꾸려면 설정 → 월급 받는 날에서 고르세요.</string>

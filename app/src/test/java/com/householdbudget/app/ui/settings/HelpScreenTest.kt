@@ -18,6 +18,8 @@ class HelpScreenTest {
         helpSections.forEach {
             assertTrue(context.getString(it.title).isNotBlank())
             assertTrue(context.getString(it.body).isNotBlank())
+            assertTrue("사진은 한 쪽에 두 장까지", it.images.size <= 2)
+            it.images.forEach { img -> assertTrue(context.resources.getResourceEntryName(img).startsWith("help_")) }
         }
     }
 
