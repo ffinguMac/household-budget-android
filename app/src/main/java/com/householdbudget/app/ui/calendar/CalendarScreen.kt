@@ -49,6 +49,7 @@ import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -293,8 +294,10 @@ private fun CalendarCell(
     val isNextPayday = date == period.endExclusive
     val expense = total?.expenseMinor ?: 0L
     val income = total?.incomeMinor ?: 0L
-    val primary = MaterialTheme.colorScheme.primary
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    // 선택된 날은 primary 로 꽉 채우므로, 그 위의 점·글자·오늘 링은 onPrimary 계열로 바꾼다.
+    val onPrimary = MaterialTheme.colorScheme.onPrimary
+    val primary = if (isSelected) onPrimary else MaterialTheme.colorScheme.primary
+    val muted = if (isSelected) onPrimary.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant
     // 금액은 점으로만 보여 주고, 아무 내역이 없을 때만 월급·달 바뀜 글자를 쓴다.
     val label = when {
         income > 0 || expense > 0 -> null
@@ -311,7 +314,7 @@ private fun CalendarCell(
         modifier = modifier
             .clip(MaterialTheme.shapes.small)
             .semantics(mergeDescendants = true) { contentDescription = description }
-            .background(if (isSelected) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
+            .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent)
             .then(
                 if (isNextPayday) Modifier else Modifier.selectable(selected = isSelected, onClick = onClick),
             )
@@ -337,7 +340,8 @@ private fun CalendarCell(
             Text(
                 text = date.dayOfMonth.toString(),
                 style = MaterialTheme.typography.bodyLarge,
-                color = if (isNextPayday) muted else MaterialTheme.colorScheme.onSurface,
+                color = if (isNextPayday) muted else if (isSelected) onPrimary else MaterialTheme.colorScheme.onSurface,
+                fontWeight = if (isSelected) FontWeight.Bold else null,
             )
         }
         if (income > 0 || expense > 0) {
