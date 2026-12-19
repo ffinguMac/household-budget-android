@@ -2,6 +2,10 @@ package com.householdbudget.app
 
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import androidx.compose.ui.graphics.toArgb
+import com.householdbudget.app.ui.theme.DarkBg
+import com.householdbudget.app.ui.theme.LightBg
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -106,6 +110,8 @@ class MainActivity : ComponentActivity() {
             if (dark) SystemBarStyle.dark(Color.TRANSPARENT)
             else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+        // 화면 전환 중 두 화면이 반투명해지면 창 배경이 비치므로, 배경도 실제 테마 색으로 맞춘다.
+        window.setBackgroundDrawable(ColorDrawable((if (dark) DarkBg else LightBg).toArgb()))
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
