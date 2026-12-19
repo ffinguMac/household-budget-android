@@ -11,7 +11,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +26,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -40,6 +38,8 @@ import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -310,19 +310,18 @@ fun FeedScreen(
                 }
 
                 Row(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(Space.sm),
                 ) {
                     KindFilterChip(
+                        modifier = Modifier.weight(1f),
                         selected = selectedKind == null,
                         onClick = { kindFilterStorage = FILTER_ALL },
                         label = stringResource(R.string.ledger_filter_all),
                     )
                     FILTER_ORDER.forEach { kind ->
                         KindFilterChip(
+                            modifier = Modifier.weight(1f),
                             selected = selectedKind == kind,
                             onClick = { kindFilterStorage = kind.storage },
                             label = stringResource(kindFilterLabelRes(kind)),
@@ -874,10 +873,11 @@ private fun FeedDayCard(
     }
 }
 
-/** 필터 칩: 36dp 알약, 선택 primaryContainer, 미선택 1dp outline. heightIn 이라 M3 최소 48dp 터치가 살아 있다. */
+/** 필터 칩: 36dp 알약, 선택 primary 꽉 채움, 미선택 1dp outline. heightIn 이라 M3 최소 48dp 터치가 살아 있다. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun KindFilterChip(
+    modifier: Modifier,
     selected: Boolean,
     onClick: () -> Unit,
     label: String,
@@ -885,13 +885,20 @@ private fun KindFilterChip(
     FilterChip(
         selected = selected,
         onClick = onClick,
-        label = { Text(text = label) },
-        modifier = Modifier.heightIn(min = 36.dp),
+        label = {
+            Text(
+                text = label,
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            )
+        },
+        modifier = modifier.heightIn(min = 36.dp),
         shape = CircleShape,
         colors =
             FilterChipDefaults.filterChipColors(
-                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
             ),
         border =
             FilterChipDefaults.filterChipBorder(
