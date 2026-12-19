@@ -91,6 +91,9 @@ import com.householdbudget.app.ui.components.TransactionRow
 import com.householdbudget.app.ui.components.cardBorder
 import com.householdbudget.app.ui.theme.Space
 import com.householdbudget.app.ui.util.LocalAmountsHidden
+import com.householdbudget.app.ui.util.amountBlur
+import com.householdbudget.app.ui.util.displayWonBlurrable
+import com.householdbudget.app.ui.util.isAmountBlurred
 import com.householdbudget.app.ui.util.displayWon
 import com.householdbudget.app.ui.util.formatRangeShort
 import com.householdbudget.app.ui.util.formatShortDayLabel
@@ -614,10 +617,11 @@ private fun HeroLeftoverPage(
 ) {
     val isCurrent = summary.period.contains(today)
     header(stringResource(if (isCurrent) R.string.feed_hero_no_budget_label else R.string.feed_hero_no_budget_label_past))
-    val amountsHidden = LocalAmountsHidden.current
+    // 블러가 되는 기기에서는 숫자를 그대로 두고 HeroAmountRow 가 흐리게 한다.
+    val dotsHidden = LocalAmountsHidden.current && !isAmountBlurred()
     // 0원에는 부호를 붙이지 않는다.
     HeroAmountRow(
-        amount = viewedAmount(amountsHidden) { (if (summary.netMinor < 0) "−" else "") + abs(summary.netMinor).formatWon() },
+        amount = viewedAmount(dotsHidden) { (if (summary.netMinor < 0) "−" else "") + abs(summary.netMinor).formatWon() },
         suffix = null,
         over = false,
         onAmountsHiddenChange = onAmountsHiddenChange,
@@ -656,10 +660,10 @@ private fun HeroBudgetPage(
     val over = status.remainingMinor < 0
     if (over) {
         header(stringResource(pick(R.string.feed_hero_over_label, R.string.feed_hero_over_label_past)))
-        HeroAmountRow((-status.remainingMinor).displayWon(), stringResource(R.string.feed_hero_over_suffix), true, onAmountsHiddenChange)
+        HeroAmountRow((-status.remainingMinor).displayWonBlurrable(), stringResource(R.string.feed_hero_over_suffix), true, onAmountsHiddenChange)
     } else {
         header(stringResource(pick(R.string.feed_hero_left_label, R.string.feed_hero_left_label_past)))
-        HeroAmountRow(status.remainingMinor.displayWon(), stringResource(R.string.feed_hero_left_suffix), false, onAmountsHiddenChange)
+        HeroAmountRow(status.remainingMinor.displayWonBlurrable(), stringResource(R.string.feed_hero_left_suffix), false, onAmountsHiddenChange)
     }
     if (isCurrent && status.dailyAllowanceMinor > 0) {
         Text(
@@ -690,7 +694,7 @@ private fun HeroAmountRow(
                 text = amount,
                 style = MaterialTheme.typography.displaySmall,
                 color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
+                modifier = Modifier.weight(1f, fill = false).alignByBaseline().amountBlur(),
             )
             if (suffix != null) {
                 Text(

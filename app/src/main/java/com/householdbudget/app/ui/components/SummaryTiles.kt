@@ -21,7 +21,8 @@ import com.householdbudget.app.R
 import com.householdbudget.app.domain.CategoryKind
 import com.householdbudget.app.ui.theme.Space
 import com.householdbudget.app.ui.theme.kindDotColor
-import com.householdbudget.app.ui.util.displayWon
+import com.householdbudget.app.ui.util.amountBlur
+import com.householdbudget.app.ui.util.displayWonBlurrable
 
 /** 컨테이너 없는 통계 한 칸: 위 `bodySmall` 라벨(점 8dp), 아래 `titleMedium` 값. */
 @Composable
@@ -31,6 +32,7 @@ fun StatColumn(
     dotColor: Color?,
     modifier: Modifier = Modifier,
     scale: FitScale = rememberFitScale(value),
+    valueModifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         Row(
@@ -51,6 +53,7 @@ fun StatColumn(
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
             scale = scale,
+            modifier = valueModifier,
         )
     }
 }
@@ -71,23 +74,26 @@ fun KindSummaryRow(
     ) {
         StatColumn(
             label = stringResource(R.string.summary_income),
-            value = incomeMinor.displayWon(),
+            value = incomeMinor.displayWonBlurrable(),
             dotColor = kindDotColor(CategoryKind.INCOME),
             modifier = Modifier.weight(1f),
+            valueModifier = Modifier.amountBlur(),
             scale = scale,
         )
         StatColumn(
             label = stringResource(R.string.summary_expense),
-            value = expenseMinor.displayWon(),
+            value = expenseMinor.displayWonBlurrable(),
             dotColor = kindDotColor(CategoryKind.EXPENSE),
             modifier = Modifier.weight(1f),
+            valueModifier = Modifier.amountBlur(),
             scale = scale,
         )
         StatColumn(
             label = stringResource(R.string.summary_savings),
-            value = savingsMinor.displayWon(),
+            value = savingsMinor.displayWonBlurrable(),
             dotColor = kindDotColor(CategoryKind.SAVINGS),
             modifier = Modifier.weight(1f),
+            valueModifier = Modifier.amountBlur(),
             scale = scale,
         )
     }
