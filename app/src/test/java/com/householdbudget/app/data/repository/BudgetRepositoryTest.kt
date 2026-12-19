@@ -100,6 +100,23 @@ class BudgetRepositoryTest {
         assertEquals(true, UserPreferencesRepository(context).isFirstRunSetupDone())
     }
 
+    @Test fun helpIntro_showsOnceForUpdatedUser() = runBlocking {
+        val prefs = UserPreferencesRepository(context)
+        prefs.setFirstRunSetupDone(true) // 예전 버전부터 쓰던 사용자
+        prefs.setHelpIntroSeen(false)
+        assertEquals(true, repo.needsHelpIntro())
+        repo.markHelpIntroSeen()
+        assertEquals(false, repo.needsHelpIntro())
+    }
+
+    @Test fun helpIntro_notShownForFreshInstall() = runBlocking {
+        val prefs = UserPreferencesRepository(context)
+        prefs.setFirstRunSetupDone(false)
+        prefs.setHelpIntroSeen(false)
+        repo.finishFirstRunSetup() // 새로 설치한 사람은 첫 설정을 마치면 안내를 본 것으로 친다
+        assertEquals(false, repo.needsHelpIntro())
+    }
+
     private companion object {
         val S = LocalDate.of(2026, 9, 23).toEpochDay()
         val E = LocalDate.of(2026, 10, 23).toEpochDay()

@@ -188,8 +188,28 @@ fun MainTabScaffold(
 
     // 처음 설치했을 때만 월급날·자동 기록 안내를 띄운다. 확인이 끝나기 전에는 띄우지 않는다(null).
     var showFirstRun by remember { mutableStateOf<Boolean?>(null) }
+    // 업데이트한 사용자에게 사용 방법이 생겼다고 한 번 알린다. 첫 설정 안내와 겹치지 않게 같은 곳에서 순서대로 정한다.
+    var showHelpIntro by remember { mutableStateOf(false) }
     val firstRunScope = rememberCoroutineScope()
-    LaunchedEffect(repository) { showFirstRun = repository.needsFirstRunSetup() }
+    LaunchedEffect(repository) {
+        val firstRun = repository.needsFirstRunSetup()
+        showHelpIntro = !firstRun && repository.needsHelpIntro()
+        showFirstRun = firstRun
+    }
+    if (showHelpIntro) {
+        HelpIntroDialog(
+            onLater = {
+                showHelpIntro = false
+                firstRunScope.launch { repository.markHelpIntroSeen() }
+            },
+            onOpenHelp = {
+                showHelpIntro = false
+                firstRunScope.launch { repository.markHelpIntroSeen() }
+                selectedOrdinal = MainTab.SETTINGS.ordinal
+                settingsPane = SettingsPane.Help
+            },
+        )
+    }
     if (showFirstRun == true) {
         FirstRunSetupDialog(
             initialPayday = paydayDom,

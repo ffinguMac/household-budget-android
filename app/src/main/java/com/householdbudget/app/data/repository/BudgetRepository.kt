@@ -87,7 +87,16 @@ class BudgetRepository(
         return true
     }
 
-    suspend fun finishFirstRunSetup() = userPreferencesRepository.setFirstRunSetupDone(true)
+    /** 새로 설치한 사람은 첫 설정에서 사용 방법을 바로 보게 되므로 "사용 방법 안내"는 봤다고 친다. */
+    suspend fun finishFirstRunSetup() {
+        userPreferencesRepository.setHelpIntroSeen(true)
+        userPreferencesRepository.setFirstRunSetupDone(true)
+    }
+
+    /** 업데이트한 사용자에게 사용 방법 안내를 한 번 띄울지. */
+    suspend fun needsHelpIntro(): Boolean = !userPreferencesRepository.isHelpIntroSeen()
+
+    suspend fun markHelpIntroSeen() = userPreferencesRepository.setHelpIntroSeen(true)
 
     /** 월 총 예산 (minor). null = 미설정. */
     val monthlyBudgetMinor: Flow<Long?> = userPreferencesRepository.monthlyBudgetMinor
