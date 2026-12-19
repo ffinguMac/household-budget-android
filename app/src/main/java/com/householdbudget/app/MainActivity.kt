@@ -2,6 +2,10 @@ package com.householdbudget.app
 
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import androidx.compose.ui.graphics.toArgb
+import com.householdbudget.app.ui.theme.DarkBg
+import com.householdbudget.app.ui.theme.LightBg
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -20,6 +24,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.google.android.play.core.appupdate.AppUpdateManagerFactory
 import com.householdbudget.app.ui.theme.Space
+import android.content.res.Configuration
+import androidx.compose.foundation.isSystemInDarkTheme
 import com.householdbudget.app.update.InAppUpdater
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -58,11 +64,18 @@ class MainActivity : ComponentActivity() {
         val app = application as BudgetApplication
         val preferences = app.container.userPreferencesRepository
         // shortcut: 첫 읽기를 막고 기다린다(수 ms). 느려지면 스플래시로 옮긴다
-        val initialDark = runBlocking { preferences.darkTheme.first() }
+        val systemDarkAtStart =
+            (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val initialDark =
+            runBlocking {
+                if (preferences.followSystemTheme.first()) systemDarkAtStart else preferences.darkTheme.first()
+            }
         applySystemBars(initialDark)
         updater.start(updateLauncher, ask = savedInstanceState == null)
         setContent {
-            val dark by preferences.darkTheme.collectAsStateWithLifecycle(initialDark)
+            val followSystem by preferences.followSystemTheme.collectAsStateWithLifecycle(true)
+            val chosenDark by preferences.darkTheme.collectAsStateWithLifecycle(initialDark)
+            val dark = if (followSystem) isSystemInDarkTheme() else chosenDark
             // 저장된 설정을 읽기 전에는 금액을 먼저 노출하지 않는다.
             val amountsHidden by preferences.amountsHidden.collectAsStateWithLifecycle(initialValue = true)
             LaunchedEffect(dark) { applySystemBars(dark) }
@@ -91,12 +104,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    // 시스템 다크모드와 무관하게 고른 테마에 맞춰 상태바/내비바 아이콘 색을 정한다.
+    // 화면에 실제로 적용되는 테마에 맞춰 상태바/내비바 아이콘 색을 정한다.
     private fun applySystemBars(dark: Boolean) {
         val style =
             if (dark) SystemBarStyle.dark(Color.TRANSPARENT)
             else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+        // 화면 전환 중 두 화면이 반투명해지면 창 배경이 비치므로, 배경도 실제 테마 색으로 맞춘다.
+        window.setBackgroundDrawable(ColorDrawable((if (dark) DarkBg else LightBg).toArgb()))
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

@@ -105,8 +105,20 @@ class UserPreferencesRepository(context: Context) {
     val darkTheme: Flow<Boolean> =
         dataStore.data.map { prefs -> prefs[DARK_THEME] ?: false }
 
+    /** 라이트/다크를 직접 고르면 휴대폰 설정 따라가기는 꺼진다. */
     suspend fun setDarkTheme(value: Boolean) {
-        dataStore.edit { it[DARK_THEME] = value }
+        dataStore.edit {
+            it[DARK_THEME] = value
+            it[FOLLOW_SYSTEM_THEME] = false
+        }
+    }
+
+    /** 기본값은 휴대폰 설정 따라가기. 예전에 테마를 직접 고른 사용자는 그 선택을 유지한다. */
+    val followSystemTheme: Flow<Boolean> =
+        dataStore.data.map { prefs -> prefs[FOLLOW_SYSTEM_THEME] ?: (prefs[DARK_THEME] == null) }
+
+    suspend fun setFollowSystemTheme() {
+        dataStore.edit { it[FOLLOW_SYSTEM_THEME] = true }
     }
 
     /** 예전 가맹점 이름표 정리를 마쳤는지(설치마다 한 번). */
@@ -175,6 +187,7 @@ class UserPreferencesRepository(context: Context) {
             it[REMINDER_ENABLED] = reminderEnabled
             it[REMINDER_HOUR] = reminderHour
             it[DARK_THEME] = darkTheme
+            it[FOLLOW_SYSTEM_THEME] = false
             if (lastSeenPeriodStart == null) it.remove(LAST_SEEN_PERIOD_START) else it[LAST_SEEN_PERIOD_START] = lastSeenPeriodStart
         }
     }
@@ -187,6 +200,7 @@ class UserPreferencesRepository(context: Context) {
         private val REMINDER_HOUR = intPreferencesKey("reminder_hour")
         private val AMOUNTS_HIDDEN = booleanPreferencesKey("amounts_hidden")
         private val DARK_THEME = booleanPreferencesKey("dark_theme")
+        private val FOLLOW_SYSTEM_THEME = booleanPreferencesKey("follow_system_theme")
         private val LEGACY_LABEL_CLEANUP_DONE = booleanPreferencesKey("legacy_label_cleanup_done")
         private val FIRST_RUN_SETUP_DONE = booleanPreferencesKey("first_run_setup_done")
         private val AUTO_SETUP_AT = longPreferencesKey("auto_entry_setup_at_ms")
