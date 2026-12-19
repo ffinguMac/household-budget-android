@@ -128,6 +128,13 @@ class UserPreferencesRepository(context: Context) {
         dataStore.edit { it[FIRST_RUN_SETUP_DONE] = done }
     }
 
+    /** 업데이트 후 "사용 방법이 생겼어요" 안내를 이미 봤는지(없으면 아직 안 본 것). */
+    suspend fun isHelpIntroSeen(): Boolean = dataStore.data.first()[HELP_INTRO_SEEN] ?: false
+
+    suspend fun setHelpIntroSeen(seen: Boolean) {
+        dataStore.edit { it[HELP_INTRO_SEEN] = seen }
+    }
+
     suspend fun isLegacyLabelCleanupDone(): Boolean = dataStore.data.first()[LEGACY_LABEL_CLEANUP_DONE] ?: false
 
     suspend fun markLegacyLabelCleanupDone() {
@@ -203,6 +210,7 @@ class UserPreferencesRepository(context: Context) {
         private val FOLLOW_SYSTEM_THEME = booleanPreferencesKey("follow_system_theme")
         private val LEGACY_LABEL_CLEANUP_DONE = booleanPreferencesKey("legacy_label_cleanup_done")
         private val FIRST_RUN_SETUP_DONE = booleanPreferencesKey("first_run_setup_done")
+        private val HELP_INTRO_SEEN = booleanPreferencesKey("help_intro_seen")
         private val AUTO_SETUP_AT = longPreferencesKey("auto_entry_setup_at_ms")
         private val QUIET_DISMISSED_AT = longPreferencesKey("auto_entry_quiet_dismissed_at_ms")
         private val HEALTH_NUDGED_AT = longPreferencesKey("auto_entry_health_nudged_at_ms")

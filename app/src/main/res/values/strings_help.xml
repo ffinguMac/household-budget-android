@@ -2,6 +2,10 @@
 <resources>
     <string name="help_title">사용 방법</string>
     <string name="help_row_subtitle">처음 쓰는 분을 위한 안내예요</string>
+    <string name="help_intro_title">사용 방법이 생겼어요</string>
+    <string name="help_intro_body">자동 기록, 더치페이 같은 기능을 예시 화면과 함께 볼 수 있어요.\n설정 → 사용 방법에서 언제든 다시 볼 수 있어요.</string>
+    <string name="help_intro_open">사용 방법 보기</string>
+    <string name="help_intro_later">나중에</string>
     <string name="help_swipe_hint">옆으로 넘기면 다음 안내가 나와요</string>
     <string name="help_page_count">%1$d / %2$d</string>
 
