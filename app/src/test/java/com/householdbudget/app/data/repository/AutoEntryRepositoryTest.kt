@@ -83,6 +83,70 @@ class AutoEntryRepositoryTest {
     private suspend fun shopIn(key: String = "k3", at: Long = T0 + 3_600_000) =
         handle(n(KBANK, "입금 50,000원", "가짜상회 | 가짜통장(1234)", key, at))
 
+    private suspend fun flexibleLeaf() = leafId("EXPENSE", "유동 지출", "기본")
+
+    private suspend fun ruleMemo(): String? = db.merchantRuleDao().all().single().memo
+
+    private fun txMemos() = strings("SELECT memo FROM transactions ORDER BY id")
+
+    @Test fun memoIsSavedAndReusedForNextNotification() = runBlocking {
+        shopOut()
+        repo.resolvePending(pending().single().id, flexibleLeaf(), memo = " 아침 커피 ")
+        assertEquals("아침 커피", lastTx().memo)
+        assertEquals(HandleOutcome.REGISTERED, shopOut(key = "k2", at = T0 + 86_400_000))
+        assertEquals("아침 커피", lastTx().memo)
+    }
+
+    @Test fun memoAppliesToOtherPendingOfSameMerchant() = runBlocking {
+        shopOut()
+        shopOut(key = "k2", at = T0 + 3_600_000)
+        repo.resolvePending(pending().first().id, flexibleLeaf(), memo = "아침 커피")
+        assertEquals(listOf("아침 커피", "아침 커피"), txMemos())
+    }
+
+    @Test fun blankMemoFallsBackToMerchant() = runBlocking {
+        shopOut()
+        repo.resolvePending(pending().single().id, flexibleLeaf(), memo = "  ")
+        assertEquals("가짜상회", lastTx().memo)
+        assertNull(ruleMemo())
+    }
+
+    @Test fun nullMemoAndSkipKeepRuleMemo() = runBlocking {
+        shopOut()
+        repo.resolvePending(pending().single().id, flexibleLeaf(), autoRecord = false, memo = "아침 커피")
+        shopOut(key = "k2", at = T0 + 86_400_000)
+        repo.resolvePending(pending().single().id, flexibleLeaf(), autoRecord = false)
+        assertEquals("아침 커피", lastTx().memo)
+        assertEquals("아침 커피", ruleMemo())
+        shopOut(key = "k3", at = T0 + 2 * 86_400_000)
+        repo.resolvePending(pending().single().id, null, autoRecord = false, memo = "다른 메모")
+        assertEquals("아침 커피", ruleMemo())
+    }
+
+    @Test fun askEveryTimeKeepsMemoAsSuggestion() = runBlocking {
+        shopOut()
+        repo.resolvePending(pending().single().id, flexibleLeaf(), autoRecord = false, memo = "아침 커피")
+        assertEquals(HandleOutcome.PENDING, shopOut(key = "k2", at = T0 + 86_400_000))
+        assertEquals("아침 커피", repo.suggestedMemo(pending().single()))
+    }
+
+    @Test fun categoryCorrectionKeepsMemo() = runBlocking {
+        shopOut()
+        repo.resolvePending(pending().single().id, flexibleLeaf(), memo = "아침 커피")
+        repo.learnFromCorrection(lastTx().id, leafId("EXPENSE", "유동 지출", "기본"))
+        assertEquals("아침 커피", ruleMemo())
+    }
+
+    @Test fun dutchSuffixGoesAfterMemo_butIsNotLearned() = runBlocking {
+        shopOut()
+        val shown = repo.resolvePending(
+            pending().single().id, flexibleLeaf(), dutch = DutchSplit(3, "더치페이"), memo = "회식",
+        ).single()
+        assertEquals("회식 더치페이", lastTx().memo)
+        assertEquals("회식 더치페이", shown.merchant)
+        assertEquals("회식", ruleMemo())
+    }
+
     @Test fun notWatched_storesNothing() = runBlocking {
         assertEquals(HandleOutcome.NOT_WATCHED, handle(n("com.other.app", "가짜", "승인 4,500원\n가짜커피")))
         assertEquals(0, count("notification_log"))

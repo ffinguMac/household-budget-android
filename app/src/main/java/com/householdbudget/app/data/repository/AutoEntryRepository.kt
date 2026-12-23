@@ -141,7 +141,7 @@ class AutoEntryRepository(
         if (transactionDao.countManualMatch(day, parsed.amountMinor, leaf.kind) > 0) {
             return pending(entry, ReviewReason.DUP_MANUAL)
         }
-        register(entry.copy(id = entryDao.insert(entry)), leaf)
+        register(entry.copy(id = entryDao.insert(entry)), leaf, memo = suggestedMemo(entry))
         return HandleOutcome.REGISTERED
     }
 
@@ -186,16 +186,21 @@ class AutoEntryRepository(
     }
 
     /** 거래(출처 AUTO)를 넣고 항목을 REGISTERED로 바꾼다. 등록하는 모든 경로가 여기를 지난다. */
-    private suspend fun register(entry: AutoEntryEntity, leaf: CategoryEntity, dutch: DutchSplit? = null) {
+    private suspend fun register(entry: AutoEntryEntity, leaf: CategoryEntity, dutch: DutchSplit? = null, memo: String? = null) {
         val txId = transactionDao.insert(
             TransactionEntity(
                 occurredEpochDay = entry.occurredEpochDay,
                 amountMinor = dutch?.share(entry.amountMinor) ?: entry.amountMinor,
-                kind = leaf.kind, categoryId = leaf.id, memo = dutch?.memoFor(entry.merchant) ?: entry.merchant,
+                kind = leaf.kind, categoryId = leaf.id, memo = txMemo(entry, memo, dutch),
                 source = TransactionSource.AUTO,
             ),
         )
         entryDao.update(entry.copy(status = AutoEntryStatus.REGISTERED, transactionId = txId))
+    }
+
+    private fun txMemo(entry: AutoEntryEntity, memo: String?, dutch: DutchSplit?): String {
+        val base = memo ?: entry.merchant
+        return dutch?.memoFor(base) ?: base
     }
 
     fun observePending(): Flow<List<AutoEntryEntity>> = entryDao.observeByStatus(AutoEntryStatus.PENDING)
@@ -217,33 +222,43 @@ class AutoEntryRepository(
      * categoryId == null 이면 기록 안 함. 반환값은 이번에 정리된 항목(누른 항목 먼저)의 정리 전 모습. 대기 중이 아니면 빈 목록.
      * [autoRecord] false = 이 가맹점은 앞으로도 매번 묻는다(고른 카테고리는 추천으로만 남고, 같은 가맹점 대기 항목도 따로 묻는다).
      * [dutch] 지출 카테고리일 때만, 누른 이 한 건의 거래에 내 몫(총액 ÷ 인원수)과 메모 표시를 기록한다. 이때 반환 목록의 첫 항목은
-     * 정리 화면에 보여 줄 기록된 몫·메모로 바뀌어 있다(DB의 대기 항목 금액은 그대로).
+     * 정리 화면에 보여 줄 기록된 몫으로 바뀌어 있다(DB의 대기 항목 금액은 그대로). 기록한 항목의 merchant 는 거래에 적은 메모다.
+     * [memo] null = 가맹점 규칙의 메모를 그대로 쓴다. 비우면 가맹점 이름.
      */
     suspend fun resolvePending(
         entryId: Long,
         categoryId: Long?,
         autoRecord: Boolean = true,
         dutch: DutchSplit? = null,
+        memo: String? = null,
     ): List<AutoEntryEntity> = mutex.withLock {
         database.withTransaction {
             val entry = entryDao.getById(entryId)?.takeIf { it.status == AutoEntryStatus.PENDING }
                 ?: return@withTransaction emptyList()
             val leaf = categoryId?.let { categoryDao.getById(it) ?: error("Category not found: $it") }
-            val apply: suspend (AutoEntryEntity, DutchSplit?) -> Unit = { e, split ->
-                if (leaf == null) entryDao.update(e.copy(status = AutoEntryStatus.IGNORED)) else register(e, leaf, split)
+            val typed = memo?.trim()
+            val ownMemo =
+                if (typed == null) suggestedMemo(entry) else typed.takeIf { it.isNotEmpty() && it != entry.merchant }
+            val apply: suspend (AutoEntryEntity, DutchSplit?) -> AutoEntryEntity = { e, split ->
+                if (leaf == null) {
+                    entryDao.update(e.copy(status = AutoEntryStatus.IGNORED))
+                    e
+                } else {
+                    register(e, leaf, split, ownMemo)
+                    // 정리 화면에는 실제로 기록된 금액과 메모를 보여 준다.
+                    e.copy(amountMinor = split?.share(e.amountMinor) ?: e.amountMinor, merchant = txMemo(e, ownMemo, split))
+                }
             }
             // 나누기는 지출 카테고리에서 확인한 이 한 건에만 적용한다(같은 가게의 연쇄 기록·배운 규칙은 전액).
-            val split = dutch?.takeIf { leaf?.kind == CategoryKind.EXPENSE.storage }
-            apply(entry, split)
-            // 정리 화면에는 실제로 기록된 내 몫과 메모를 보여 준다(DB의 대기 항목 금액은 그대로).
-            val shown = split?.let { entry.copy(amountMinor = it.share(entry.amountMinor), merchant = it.memoFor(entry.merchant)) } ?: entry
+            val shown = apply(entry, dutch?.takeIf { leaf?.kind == CategoryKind.EXPENSE.storage })
             if (entry.merchantKey.isEmpty() || entry.reason !in LEARNABLE_REASONS) return@withTransaction listOf(shown)
-            upsertRule(entry, categoryId, ask = !autoRecord)
+            // 기록 안 함은 메모를 새로 배우지 않는다.
+            val ruleMemo = if (leaf == null) suggestedMemo(entry) else ownMemo
+            upsertRule(entry, categoryId, ask = !autoRecord, memo = ruleMemo)
             if (!autoRecord) return@withTransaction listOf(shown)
             val cascaded = entryDao.listPendingByMerchantKey(entry.merchantKey, entry.direction)
                 .filter { it.reason in LEARNABLE_REASONS }
-            cascaded.forEach { apply(it, null) }
-            listOf(shown) + cascaded
+            listOf(shown) + cascaded.map { apply(it, null) }
         }
     }
 
@@ -251,11 +266,15 @@ class AutoEntryRepository(
     suspend fun suggestedCategoryId(entry: AutoEntryEntity): Long? =
         if (entry.merchantKey.isEmpty() || entry.reason == ReviewReason.PERSON_TRANSFER.name) null else ruleDao.getByKey(entry.merchantKey, entry.direction)?.categoryId
 
-    private suspend fun upsertRule(entry: AutoEntryEntity, categoryId: Long?, ask: Boolean) {
+    /** 가맹점 규칙에 저장된 메모. 사람에게 오간 돈은 가져오지 않는다. */
+    suspend fun suggestedMemo(entry: AutoEntryEntity): String? =
+        if (entry.merchantKey.isEmpty() || entry.reason == ReviewReason.PERSON_TRANSFER.name) null else ruleDao.getByKey(entry.merchantKey, entry.direction)?.memo
+
+    private suspend fun upsertRule(entry: AutoEntryEntity, categoryId: Long?, ask: Boolean, memo: String?) {
         ruleDao.upsert(
             MerchantRuleEntity(
                 merchantKey = entry.merchantKey, direction = entry.direction, displayName = entry.merchant,
-                categoryId = categoryId, updatedAtMs = System.currentTimeMillis(), askEveryTime = ask,
+                categoryId = categoryId, updatedAtMs = System.currentTimeMillis(), askEveryTime = ask, memo = memo,
             ),
         )
     }
@@ -278,7 +297,8 @@ class AutoEntryRepository(
         if (entry.reason in NEVER_LEARNED) return
         // 거래 카테고리를 고쳐도 "매번 물어보기" 설정은 그대로 둔다.
         if (entry.merchantKey.isNotEmpty()) {
-            upsertRule(entry, newCategoryId, ask = ruleDao.getByKey(entry.merchantKey, entry.direction)?.askEveryTime == true)
+            val rule = ruleDao.getByKey(entry.merchantKey, entry.direction)
+            upsertRule(entry, newCategoryId, ask = rule?.askEveryTime == true, memo = rule?.memo)
         }
     }
 

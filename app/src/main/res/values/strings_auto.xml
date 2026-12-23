@@ -30,7 +30,7 @@
     <string name="auto_reason_self_transfer">내 계좌 간 이체로 보여요</string>
     <string name="auto_reason_ask">매번 확인하는 곳이에요</string>
     <string name="auto_pending_auto_record">다음부터 자동 기록</string>
-    <string name="auto_pending_auto_record_on">같은 곳에서 결제하면 이 카테고리로 바로 적어요</string>
+    <string name="auto_pending_auto_record_on">같은 곳에서 결제하면 이 카테고리와 이름으로 바로 적어요</string>
     <string name="auto_pending_auto_record_off">같은 곳이라도 매번 물어봐요. 네이버페이처럼 살 때마다 카테고리가 다른 곳에 좋아요</string>
     <string name="auto_rule_ask">매번 물어봐요</string>
     <string name="auto_rule_auto_switch">자동 기록</string>
@@ -40,6 +40,7 @@
     <string name="auto_skip">기록 안 함</string>
     <string name="auto_pending_progress">%1$d건 중 %2$d번째</string>
     <string name="auto_pending_up_next">다음에 볼 거래</string>
+    <string name="auto_pending_name">가게 이름 고치기</string>
     <string name="auto_pending_prompt">어디에 쓴 돈인가요?</string>
     <string name="auto_pending_suggest">%1$s%2$s 정리하기</string>
     <string name="auto_pending_suggest_hint">지난번에 이렇게 정리했어요</string>

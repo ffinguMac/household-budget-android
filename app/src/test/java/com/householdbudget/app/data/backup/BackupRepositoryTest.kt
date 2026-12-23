@@ -91,7 +91,7 @@ class BackupRepositoryTest {
             TransactionEntity(occurredEpochDay = 20_001, amountMinor = 12_000, kind = "EXPENSE", categoryId = custom, source = TransactionSource.AUTO),
         )
         db.categoryBudgetDao().upsert(CategoryBudgetEntity(custom, 50_000, enabled = false))
-        db.merchantRuleDao().upsert(MerchantRuleEntity("빵집", "OUT", "동네빵집", custom, 1_000))
+        db.merchantRuleDao().upsert(MerchantRuleEntity("빵집", "OUT", "동네빵집", custom, 1_000, memo = "아침 빵"))
         db.merchantRuleDao().upsert(MerchantRuleEntity("가짜", "IN", "가짜", null, 2_000))
         db.merchantRuleDao().upsert(MerchantRuleEntity("네이버페이", "OUT", "네이버페이", custom, 3_000, askEveryTime = true))
         db.archivedPeriodDao().insert(ArchivedPeriodEntity(startEpochDay = 19_990, endEpochDay = 20_020, totalIncomeMinor = 1, totalExpenseMinor = 2, totalSavingsMinor = 3, archivedAtEpochMs = 4))
@@ -138,6 +138,18 @@ class BackupRepositoryTest {
         assertEquals(RestoreResult.RESTORED, restoreText(old).getOrThrow())
         assertEquals(0, db.recurringExpenseDao().all().size)
         assertEquals(2, db.transactionDao().all().size)
+    }
+
+    // 규칙 메모가 생기기 전(v12) 백업은 메모 없이 복원된다.
+    @Test fun oldBackupWithoutRuleMemo_restores() = runBlocking {
+        seed()
+        val old = JSONObject(repo.exportJson()).apply {
+            put("dbVersion", 12)
+            val rules = getJSONArray("merchantRules")
+            for (i in 0 until rules.length()) rules.getJSONObject(i).remove("memo")
+        }.toString()
+        assertEquals(RestoreResult.RESTORED, restoreText(old).getOrThrow())
+        assertEquals(listOf(null, null, null), db.merchantRuleDao().all().map { it.memo })
     }
 
     private suspend fun seedSettlement(): Pair<Long, Long> {
@@ -188,7 +200,7 @@ class BackupRepositoryTest {
         val root = JSONObject(repo.exportJson())
         assertEquals("household-budget-backup", root.getString("format"))
         assertEquals(1, root.getInt("formatVersion"))
-        assertEquals(12, root.getInt("dbVersion"))
+        assertEquals(13, root.getInt("dbVersion"))
         assertEquals("2026-11-25T00:00:00Z", root.getString("exportedAt"))
         assertFalse(root.has("autoEntries") || root.has("notificationLog"))
         assertFalse(root.getJSONObject("prefs").has("amountsHidden"))
@@ -363,7 +375,7 @@ class BackupRepositoryTest {
             "malformed" to ("{not json" to BackupError.NOT_BACKUP),
             "wrong format" to (edit { put("format", "something-else") } to BackupError.NOT_BACKUP),
             "future format" to (edit { put("formatVersion", 2) } to BackupError.NEWER_VERSION),
-            "future db" to (edit { put("dbVersion", 13) } to BackupError.NEWER_VERSION),
+            "future db" to (edit { put("dbVersion", 14) } to BackupError.NEWER_VERSION),
             "dangling category" to (edit { firstTx(this).put("categoryId", 9_999) } to BackupError.DAMAGED),
             "duplicate tx id" to (edit { getJSONArray("transactions").getJSONObject(1).put("id", firstTx(this).getLong("id")) } to BackupError.DAMAGED),
             "duplicate category id" to (edit { getJSONArray("categories").getJSONObject(1).put("id", getJSONArray("categories").getJSONObject(0).getLong("id")) } to BackupError.DAMAGED),

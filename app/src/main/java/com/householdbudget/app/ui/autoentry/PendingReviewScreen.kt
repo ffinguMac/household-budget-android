@@ -1,6 +1,14 @@
 package com.householdbudget.app.ui.autoentry
 
 import androidx.annotation.StringRes
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -22,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -43,6 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -130,7 +140,10 @@ fun PendingReviewScreen(
     val scope = rememberCoroutineScope()
     // Room 의 새 목록이 오기 전 프레임에도 이미 정리한 항목을 세지 않는다.
     val live = pending.filter { p -> resolved.none { it.first.id == p.id } }
-    val state = triageState(live, deferred, resolved.size)
+    // 고치는 중에 새 알림이 와도 카드가 바뀌지 않게, 보고 있는 항목을 기억한다.
+    var viewingId by remember { mutableStateOf<Long?>(null) }
+    val state = triageState(live, deferred, resolved.size, viewingId)
+    SideEffect { viewingId = state.current?.id }
 
     // 다음 카드가 자리 잡기 전의 두 번째 탭이 보지 못한 항목을 정리하지 않게 잠깐 막는다.
     fun lockedAction(action: suspend () -> Unit) {
@@ -146,12 +159,12 @@ fun PendingReviewScreen(
         }
     }
 
-    fun resolve(leafId: Long?, autoRecord: Boolean, split: DutchSplit?) {
+    fun resolve(leafId: Long?, autoRecord: Boolean, split: DutchSplit?, memo: String?) {
         val entry = state.current ?: return
         lockedAction {
             val done =
                 try {
-                    repo.resolvePending(entry.id, leafId, autoRecord, split)
+                    repo.resolvePending(entry.id, leafId, autoRecord, split, memo)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: IllegalStateException) {
@@ -185,6 +198,7 @@ fun PendingReviewScreen(
                     upNext = state.upNext,
                     suggestedCategoryId = repo::suggestedCategoryId,
                     autoRecordDefault = repo::autoRecordDefault,
+                    suggestedMemo = repo::suggestedMemo,
                     onResolve = ::resolve,
                     // 앞에서 고른 세부가 지워지면 완료 요약도 옮겨 간 곳을 보여 준다.
                     onCategoryDeleted = { oldId, newId ->
@@ -222,7 +236,8 @@ private fun TriageBody(
     upNext: List<AutoEntryEntity>,
     suggestedCategoryId: suspend (AutoEntryEntity) -> Long?,
     autoRecordDefault: suspend (AutoEntryEntity) -> Boolean,
-    onResolve: (leafId: Long?, autoRecord: Boolean, split: DutchSplit?) -> Unit,
+    suggestedMemo: suspend (AutoEntryEntity) -> String?,
+    onResolve: (leafId: Long?, autoRecord: Boolean, split: DutchSplit?, memo: String?) -> Unit,
     onDefer: () -> Unit,
     onCategoryDeleted: (oldId: Long, newId: Long) -> Unit,
 ) {
@@ -245,10 +260,17 @@ private fun TriageBody(
     val dutchSplit = DutchSplit(people, stringResource(R.string.auto_pending_dutch_memo, people))
     val split = if (dutch && kind == CategoryKind.EXPENSE) dutchSplit else null
 
+    // null = 아직 불러오기 전. 그 전에 분류를 누르면 저장소가 규칙 메모를 그대로 쓴다.
+    var memo by rememberSaveable(current.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(current.id) {
+        val initial = suggestedMemo(current) ?: current.merchant
+        if (memo == null) memo = initial
+    }
+
     val scroll = rememberScrollState()
     LaunchedEffect(current.id) { scroll.scrollTo(0) }
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(scroll)
+        modifier = Modifier.fillMaxSize().imePadding().verticalScroll(scroll)
             .padding(horizontal = ScreenHorizontalPadding)
             .padding(top = Space.lg, bottom = pushedBottomPadding()),
         verticalArrangement = Arrangement.spacedBy(Space.lg),
@@ -275,12 +297,50 @@ private fun TriageBody(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Text(
-                        entry.merchant.ifBlank { noName },
-                        style = MaterialTheme.typography.titleLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    // 가게 이름을 눌러 바로 고친다. 고친 이름이 거래에 적힌다(비우면 원래 이름).
+                    // 넘어가며 사라지는 카드는 고칠 수 없으니 글자만 보여 준다.
+                    if (entry.id == current.id) {
+                        val nameLabel = stringResource(R.string.auto_pending_name)
+                        val original = entry.merchant.ifBlank { noName }
+                        BasicTextField(
+                            value = memo.orEmpty(),
+                            onValueChange = { memo = it },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.titleLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            modifier = Modifier.fillMaxWidth().semantics { contentDescription = nameLabel },
+                            decorationBox = { field ->
+                                Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.weight(1f)) {
+                                        if (memo.isNullOrEmpty()) {
+                                            Text(
+                                                original,
+                                                style = MaterialTheme.typography.titleLarge,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        field()
+                                    }
+                                    Icon(
+                                        Icons.Filled.Edit,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            },
+                        )
+                    } else {
+                        Text(
+                            entry.merchant.ifBlank { noName },
+                            style = MaterialTheme.typography.titleLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     FitText(
                         text = entry.amountMinor.displayWon(),
                         style = MaterialTheme.typography.displaySmall,
@@ -395,7 +455,7 @@ private fun TriageBody(
             val suggestion = suggestedId?.let { id -> leafLabel(categories, id)?.let { id to it } }
             if (suggestion != null) {
                 Surface(
-                    onClick = { onResolve(suggestion.first, autoRecord, split) },
+                    onClick = { onResolve(suggestion.first, autoRecord, split, memo) },
                     shape = MaterialTheme.shapes.small,
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
@@ -420,7 +480,7 @@ private fun TriageBody(
                     parents = parentsByKind[kind].orEmpty(),
                     childrenByParent = childrenByParent,
                     selectedLeafId = null,
-                    onLeafSelected = { onResolve(it.id, autoRecord, split) },
+                    onLeafSelected = { onResolve(it.id, autoRecord, split, memo) },
                     onMore = { showCategorySheet = true },
                     hiddenLeafIds = hiddenLeafIds,
                     onAddCustom = { customRequest = CustomCategoryRequest.Add(it) },
@@ -445,7 +505,7 @@ private fun TriageBody(
         }
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(onClick = { onResolve(null, autoRecord, null) }, modifier = Modifier.heightIn(min = 48.dp)) {
+            TextButton(onClick = { onResolve(null, autoRecord, null, memo) }, modifier = Modifier.heightIn(min = 48.dp)) {
                 Text(
                     stringResource(R.string.auto_skip),
                     style = MaterialTheme.typography.bodyLarge,
@@ -465,7 +525,7 @@ private fun TriageBody(
             selectedLeafId = null,
             onLeafSelected = {
                 showCategorySheet = false
-                onResolve(it.id, autoRecord, split)
+                onResolve(it.id, autoRecord, split, memo)
             },
             onDismiss = { showCategorySheet = false },
             onEditCustom = { customRequest = CustomCategoryRequest.Edit(it) },
@@ -476,7 +536,7 @@ private fun TriageBody(
         request = customRequest,
         budgetViewModel = budgetViewModel,
         onDismiss = { customRequest = null },
-        onCreated = { onResolve(it.id, autoRecord, split) },
+        onCreated = { onResolve(it.id, autoRecord, split, memo) },
         onDeleted = { deleted, movedTo ->
             deleteCount++
             onCategoryDeleted(deleted.id, movedTo.id)
