@@ -14,4 +14,6 @@ data class MerchantRuleEntity(
     @ColumnInfo(name = "updated_at_ms") val updatedAtMs: Long,
     /** true = 자동 기록하지 않고 매번 확인 필요로 보낸다. categoryId는 추천으로만 쓴다. */
     @ColumnInfo(name = "ask_every_time", defaultValue = "0") val askEveryTime: Boolean = false,
+    /** 자동 기록 거래에 쓸 메모. null = 가맹점 이름. */
+    val memo: String? = null,
 )

@@ -45,7 +45,7 @@ class BackupFormatException(val error: BackupError, detail: String) : Exception(
 object BackupCodec {
     const val FORMAT = "household-budget-backup"
     const val FORMAT_VERSION = 1
-    const val DB_VERSION = 12
+    const val DB_VERSION = 13
     const val MAX_BYTES = 20 * 1024 * 1024
     private const val MAX_AMOUNT = 999_999_999_999L
     private const val MAX_TOTAL = 999_999_999_999_999L
@@ -89,6 +89,7 @@ object BackupCodec {
                 JSONObject().put("merchantKey", it.merchantKey).put("direction", it.direction)
                     .put("displayName", it.displayName).put("categoryId", it.categoryId ?: JSONObject.NULL)
                     .put("updatedAtMs", it.updatedAtMs).put("askEveryTime", it.askEveryTime)
+                    .put("memo", it.memo ?: JSONObject.NULL)
             })
             .put("archivedPeriods", s.archivedPeriods.toArray {
                 JSONObject().put("id", it.id).put("startEpochDay", it.startEpochDay).put("endEpochDay", it.endEpochDay)
@@ -218,6 +219,8 @@ object BackupCodec {
                 updatedAtMs = it.long("updatedAtMs"),
                 // v10 이전 백업에는 없다 → 지금처럼 자동 기록.
                 askEveryTime = if (it.has("askEveryTime")) it.bool("askEveryTime") else false,
+                // v12 이전 백업에는 없다.
+                memo = if (it.has("memo")) it.strOrNull("memo") else null,
             )
         }
         checkUnique(rules.map { it.merchantKey to it.direction }, "rule")

@@ -30,6 +30,17 @@ class PendingTriageTest {
 
     @Test fun allDeferred_stillShowsOne() = assertEquals(1L, triageState(listOf(e(1)), setOf(1L), 0).current?.id)
 
+    // 이름을 고치는 중에 새 알림이 와도 보고 있는 카드는 바뀌지 않는다.
+    @Test fun newArrivalDoesNotReplaceTheCardBeingViewed() {
+        val s = triageState(listOf(e(9), e(1), e(2)), emptySet(), 0, viewingId = 1L)
+        assertEquals(1L, s.current?.id); assertEquals(listOf(9L, 2L), s.upNext.map { it.id })
+    }
+
+    @Test fun viewedCardThatWasDeferredOrResolvedIsNotKept() {
+        assertEquals(2L, triageState(listOf(e(1), e(2)), setOf(1L), 0, viewingId = 1L).current?.id)
+        assertEquals(2L, triageState(listOf(e(2)), emptySet(), 1, viewingId = 1L).current?.id)
+    }
+
     @Test fun empty_hasNoCurrent() {
         val s = triageState(emptyList(), emptySet(), 3)
         assertNull(s.current); assertEquals(3, s.position); assertEquals(3, s.total)
